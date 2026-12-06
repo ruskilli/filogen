@@ -30,11 +30,46 @@ func (s BassStep) noteOffset(c theory.Chord) int {
 // ChordStep is one step of the chord rhythm. A trigger plays the bar's chord
 // (or the next bar's, when Push is set, for anticipations) and holds it for
 // Length steps, then releases. A later trigger always cuts the previous chord.
+//
+// Chord is optional. When Chord.Symbol is not empty the step plays that chord
+// instead, in every bar (Push is then ignored and cleared by sanitize); an
+// empty Chord means "the bar's chord". Several active steps with their own
+// chords give several chords per bar. The chord that sounds at a step is
+// resolved in one place, Pattern.stepChord, which is also where a planned
+// per-step chromatic shift (planing) will be applied.
 type ChordStep struct {
 	On     bool
 	Length int  // hold time in 16th steps, 1..MaxChordLength
 	Push   bool // play the next bar's chord instead of this bar's
 	Strum  int  // onset delay between successive notes in ms, 0..MaxStrumMs
+	Chord  theory.Chord
+}
+
+// HasChord reports whether the step carries its own chord.
+func (s ChordStep) HasChord() bool { return s.Chord.Symbol != "" }
+
+// stepChord returns the chord played by the active step cs in bar.
+func (p *Pattern) stepChord(bar int, cs ChordStep) theory.Chord {
+	switch {
+	case cs.HasChord():
+		return cs.Chord
+	case cs.Push:
+		return p.Progression[(bar+1)%BarsPerLoop]
+	}
+	return p.Progression[bar]
+}
+
+// ChordAt returns the chord sounding at step of bar: that of the latest
+// active chord step at or before step, else the bar's chord. Bass steps
+// resolve their interval or degree against it.
+func (p *Pattern) ChordAt(bar, step int) theory.Chord {
+	bar = ((bar % BarsPerLoop) + BarsPerLoop) % BarsPerLoop
+	for j := min(step, StepsPerBar-1); j >= 0; j-- {
+		if cs := p.ChordSteps[j]; cs.On {
+			return p.stepChord(bar, cs)
+		}
+	}
+	return p.Progression[bar]
 }
 
 // Chord step limits.
@@ -90,5 +125,10 @@ func (p *Pattern) sanitize() {
 		s := &p.ChordSteps[i]
 		s.Length = int(clamp(float64(s.Length), 1, MaxChordLength))
 		s.Strum = int(clamp(float64(s.Strum), 0, MaxStrumMs))
+		if s.On && s.HasChord() {
+			s.Chord, s.Push = s.Chord.Sanitized(), false
+		} else {
+			s.Chord = theory.Chord{}
+		}
 	}
 }

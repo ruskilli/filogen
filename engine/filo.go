@@ -21,6 +21,22 @@ package engine
 // "pad", otherwise (mode 1 or absent) "keys", and "mode" is dropped. Files
 // are always written with the new type names; the format version is unchanged.
 //
+// Optional "grid" section (omitted when empty; files without it load as
+// before and the format version stays 1). The tracker only stores absolute
+// notes, so the step-grid view saves what it cannot read back from them:
+//
+//	"grid": {
+//	  "bassDegrees": [{"step": 0, "degree": 3, "semitone": 0}],
+//	  "pushSteps": [15]
+//	}
+//
+// bassDegrees marks bass steps (0-15) that follow the chord: degree 3, 5 or 7
+// is the chord's third, fifth or seventh and semitone (-12, 0 or 12) shifts
+// the octave. pushSteps lists chord steps (0-15) that play the next bar's
+// chord. Both are only hints: the cells stay the truth, and a marker is
+// dropped on load when its note no longer matches. Per-step chords need no
+// extra field, they are the chord cells themselves.
+//
 // IDs (instruments, order, patterns) are two upper-case hex digits. Each
 // pattern row is one string in the cell grammar documented in cellfmt.go; all
 // rows of a pattern have the same number of channels, which must match the
@@ -62,6 +78,18 @@ type filoFile struct {
 	Master      ChainSpec                 `json:"master"`
 	Order       []string                  `json:"order"`
 	Patterns    map[string]filoPattern    `json:"patterns"`
+	Grid        *filoGrid                 `json:"grid,omitempty"`
+}
+
+type filoGrid struct {
+	BassDegrees []filoBassDegree `json:"bassDegrees,omitempty"`
+	PushSteps   []int            `json:"pushSteps,omitempty"`
+}
+
+type filoBassDegree struct {
+	Step     int `json:"step"`
+	Degree   int `json:"degree"`
+	Semitone int `json:"semitone"`
 }
 
 type filoChannel struct {
@@ -149,6 +177,18 @@ func MarshalFilo(s *Song) ([]byte, error) {
 			fp.Rows = append(fp.Rows, line)
 		}
 		f.Patterns[hexID(p.ID)] = fp
+	}
+	if !s.grid.empty() {
+		g := &filoGrid{}
+		for i, b := range s.grid.Bass {
+			if b.On && b.Degree != 0 {
+				g.BassDegrees = append(g.BassDegrees, filoBassDegree{Step: i, Degree: b.Degree, Semitone: b.Semitone})
+			}
+			if s.grid.Push[i] {
+				g.PushSteps = append(g.PushSteps, i)
+			}
+		}
+		f.Grid = g
 	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -288,6 +328,20 @@ func UnmarshalFilo(data []byte) (*Song, error) {
 	if len(s.Channels) == 0 && len(s.Patterns) > 0 {
 		for i := 0; i < s.Patterns[0].Channels; i++ {
 			s.Channels = append(s.Channels, ChannelSettings{Name: fmt.Sprintf("ch%d", i+1)})
+		}
+	}
+	if g := f.Grid; g != nil {
+		for _, b := range g.BassDegrees {
+			if b.Step < 0 || b.Step >= gridSteps || (b.Degree != 3 && b.Degree != 5 && b.Degree != 7) {
+				return nil, &FiloError{Msg: fmt.Sprintf("grid.bassDegrees: step %d degree %d, want step 0-15 and degree 3, 5 or 7", b.Step, b.Degree)}
+			}
+			s.grid.Bass[b.Step] = BassStep{On: true, Degree: b.Degree, Semitone: int(clamp(float64(b.Semitone), -12, 24))}
+		}
+		for _, st := range g.PushSteps {
+			if st < 0 || st >= gridSteps {
+				return nil, &FiloError{Msg: fmt.Sprintf("grid.pushSteps: step %d, want 0-15", st)}
+			}
+			s.grid.Push[st] = true
 		}
 	}
 	s.normalize()

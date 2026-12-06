@@ -124,7 +124,7 @@ func buildBody(win fyne.Window, e *engine.Engine, trLabel *widget.Label) (conten
 	countIn.Checked = params.Metronome.CountIn
 	metRow := container.NewGridWithColumns(3, metOn, metLevel.obj, countIn)
 
-	grid := newStepGrid(e)
+	grid := newStepGrid(e, togglePlay)
 	panels := container.NewGridWithColumns(3,
 		widget.NewCard("Bass", "", bassPanel(e)),
 		widget.NewCard("Chords", "", chordsPanel(e)),

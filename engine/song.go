@@ -265,6 +265,10 @@ type Song struct {
 	Patterns    []*TrackPattern
 	Order       []int // pattern IDs, looped
 	Master      ChainSpec
+
+	// grid holds the hints the grid view keeps next to the tracker data
+	// (see gridview.go). Copied by value with the song.
+	grid gridHints
 }
 
 // Clone returns a deep copy.
