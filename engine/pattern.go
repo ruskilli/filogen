@@ -2,18 +2,9 @@ package engine
 
 import "github.com/ruskilli/filogen/theory"
 
-// ChordPresets returns common lo-fi chord symbols for selection in the UI.
-// Any symbol accepted by theory.ParseChord can also be used.
-func ChordPresets() []string {
-	return []string{
-		"Dm9", "Dm7", "Dm11", "G13", "G7", "G7sus4", "G7b9",
-		"Cmaj9", "Cmaj7", "Cmaj9/E", "Cmaj7/G", "C6/9", "Cadd9", "Csus2",
-		"Am7", "Am9", "Am7/G", "A7#5", "A7b9",
-		"Fmaj7", "Fmaj9", "Fmaj7#11", "Fsus4",
-		"Em7", "E7", "E7#9", "D/F#", "Dm7b5",
-		"Bbmaj7", "Bbmaj9", "Ebmaj7", "Abmaj7", "Cdim7", "Caug",
-	}
-}
+// ChordPresets returns common lo-fi chord symbols in chromatic order for
+// selection in the UI; the list lives in theory.CommonChordSymbols.
+func ChordPresets() []string { return theory.CommonChordSymbols() }
 
 // BassStep is one step of the bass track. Semitone is an offset from the
 // current chord root.

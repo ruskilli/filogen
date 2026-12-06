@@ -26,11 +26,64 @@ func Build(win fyne.Window, e *engine.Engine) (content fyne.CanvasObject, stop f
 	return content, stop
 }
 
+// build creates the window content, the song file handling and the main
+// menu. Loading or creating a song rebuilds the body (so every control shows
+// the new song); vis is the first body's visuals.
 func build(win fyne.Window, e *engine.Engine) (content fyne.CanvasObject, stop func(), vis *visuals) {
+	noteNames.load()
+	trLabel := newTransposeLabel()
+	file := newSongFile(win, e)
+	host := container.NewStack()
+	var stopBody func()
+	mount := func() {
+		if stopBody != nil {
+			stopBody()
+		}
+		var body fyne.CanvasObject
+		body, stopBody, vis = buildBody(win, e, trLabel)
+		host.Objects = []fyne.CanvasObject{body}
+		host.Refresh()
+	}
+	mount()
+	first := vis
+	mm := installMainMenu(win, e, file, trLabel)
+	file.onLoaded = func() {
+		mount()
+		mm.refreshTranspose()
+	}
+
+	titleDone := make(chan struct{})
+	go func() {
+		t := time.NewTicker(500 * time.Millisecond)
+		defer t.Stop()
+		for {
+			select {
+			case <-titleDone:
+				return
+			case <-t.C:
+				fyne.Do(file.updateTitle)
+			}
+		}
+	}()
+	var closed bool
+	return host, func() {
+		if !closed {
+			closed = true
+			close(titleDone)
+			stopBody()
+		}
+	}, first
+}
+
+// buildBody creates the controls for the engine's current song.
+func buildBody(win fyne.Window, e *engine.Engine, trLabel *widget.Label) (content fyne.CanvasObject, stop func(), vis *visuals) {
 	params := e.Params()
 	vis = newVisuals(e)
 
 	playBtn := newButton(playLabel, nil)
+	if e.IsPlaying() {
+		playBtn.SetText(stopLabel)
+	}
 	togglePlay := func() {
 		if e.IsPlaying() {
 			e.Stop()
@@ -55,8 +108,7 @@ func build(win fyne.Window, e *engine.Engine) (content fyne.CanvasObject, stop f
 	})
 	swingGrid.Selected = params.SwingGrid.String()
 	swingHint := widget.NewLabel("triplet \u2248 67%")
-	export := newButton("Export…", func() { showExport(win, e) })
-	transport := container.NewGridWithColumns(3, playBtn, tempo.obj, export)
+	transport := container.NewGridWithColumns(2, playBtn, container.NewBorder(nil, nil, nil, trLabel, tempo.obj))
 	swingRow := container.NewGridWithColumns(3, swing.obj, swingGrid, swingHint)
 	metOn := newCheck("Metronome", func(on bool) {
 		e.UpdateParams(func(p *engine.Params) { p.Metronome.On = on })

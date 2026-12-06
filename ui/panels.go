@@ -88,7 +88,7 @@ func drumsPanel(e *engine.Engine) fyne.CanvasObject {
 }
 
 // progressionPanel has one free-text chord entry per bar (with presets in a
-// drop-down) plus a key transpose. Symbols are parsed here, on the UI
+// drop-down). Symbols are parsed here, on the UI
 // goroutine; invalid ones show the parse error and are not applied.
 func progressionPanel(e *engine.Engine, togglePlay func()) fyne.CanvasObject {
 	pat := e.Pattern()
@@ -112,20 +112,9 @@ func progressionPanel(e *engine.Engine, togglePlay func()) fyne.CanvasObject {
 		}
 		s.SetText(pat.Progression[bar].String())
 		bars = append(bars, container.NewVBox(
-			widget.NewLabelWithStyle(fmt.Sprintf("Bar %d", bar+1), fyne.TextAlignLeading, fyne.TextStyle{Bold: true}), s))
+			widget.NewLabelWithStyle(fmt.Sprintf("Bar %d", bar+1), fyne.TextAlignLeading, fyne.TextStyle{Bold: true}), newChordBar(s).obj))
 	}
-	tr := newControl("Transpose", linearMap(-6, 6), float64(pat.Transpose), "%+.0f", func(v float64) {
-		e.UpdatePattern(func(p *engine.Pattern) { p.Transpose = int(v + 0.5*sign(v)) })
-	})
 	title := widget.NewLabelWithStyle("Progression", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	row := container.NewBorder(nil, nil, nil, container.NewGridWrap(fyne.NewSize(260, 36), tr.obj),
-		container.NewGridWithColumns(engine.BarsPerLoop, bars...))
+	row := container.NewGridWithColumns(engine.BarsPerLoop, bars...)
 	return container.NewVBox(widget.NewSeparator(), title, row, status)
-}
-
-func sign(v float64) float64 {
-	if v < 0 {
-		return -1
-	}
-	return 1
 }

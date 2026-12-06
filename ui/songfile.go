@@ -1,0 +1,231 @@
+package ui
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/storage"
+
+	"github.com/ruskilli/filogen/engine"
+)
+
+const (
+	filoExt       = ".filo"
+	lastFolderKey = "lastFolder"
+	appTitle      = "filogen"
+)
+
+// songFile tracks the song's file: its path, the snapshot saved or loaded
+// last (for the unsaved-changes marker) and the window title. The dialog-free
+// methods (saveTo, openFrom, reset) are the path the menu actions use once a
+// file has been chosen.
+type songFile struct {
+	win   fyne.Window
+	e     *engine.Engine
+	path  string // "" while untitled
+	saved []byte // marshalled song at the last save/load/new
+
+	// onLoaded runs after the engine's song was replaced, so the UI can
+	// rebuild whatever shows song state.
+	onLoaded func()
+}
+
+func newSongFile(win fyne.Window, e *engine.Engine) *songFile {
+	f := &songFile{win: win, e: e}
+	f.saved = f.snapshot()
+	f.updateTitle()
+	return f
+}
+
+func (f *songFile) snapshot() []byte {
+	b, err := engine.MarshalFilo(f.e.Song())
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+// dirty reports whether the song differs from the last saved/loaded state.
+func (f *songFile) dirty() bool { return !bytes.Equal(f.snapshot(), f.saved) }
+
+// title is the window title: "filogen — name.filo", with a bullet after the
+// name while there are unsaved edits.
+func (f *songFile) title() string {
+	name := "Untitled"
+	if f.path != "" {
+		name = filepath.Base(f.path)
+	}
+	if f.dirty() {
+		name += " •"
+	}
+	return appTitle + " — " + name
+}
+
+func (f *songFile) updateTitle() {
+	if t := f.title(); f.win.Title() != t {
+		f.win.SetTitle(t)
+	}
+}
+
+// saveTo writes the song to path (adding .filo when there is no extension).
+func (f *songFile) saveTo(path string) error {
+	if filepath.Ext(path) == "" {
+		path += filoExt
+	}
+	data, err := engine.MarshalFilo(f.e.Song())
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return err
+	}
+	f.path, f.saved = path, data
+	f.rememberFolder(path)
+	f.updateTitle()
+	return nil
+}
+
+// openFrom loads a .filo file into the engine.
+func (f *songFile) openFrom(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	s, err := engine.UnmarshalFilo(data)
+	if err != nil {
+		return err
+	}
+	if err := f.e.SetSong(s); err != nil {
+		return err
+	}
+	f.path = path
+	f.saved = f.snapshot()
+	f.rememberFolder(path)
+	f.loaded()
+	return nil
+}
+
+// reset replaces the song with the default one and forgets the path.
+func (f *songFile) reset() error {
+	if err := f.e.SetSong(engine.DefaultSong()); err != nil {
+		return err
+	}
+	f.path = ""
+	f.saved = f.snapshot()
+	f.loaded()
+	return nil
+}
+
+func (f *songFile) loaded() {
+	if f.onLoaded != nil {
+		f.onLoaded()
+	}
+	f.updateTitle()
+}
+
+func (f *songFile) rememberFolder(path string) {
+	fyne.CurrentApp().Preferences().SetString(lastFolderKey, filepath.Dir(path))
+}
+
+func (f *songFile) setLastFolder(setter func(fyne.ListableURI)) {
+	dir := fyne.CurrentApp().Preferences().String(lastFolderKey)
+	if dir == "" {
+		return
+	}
+	if l, err := storage.ListerForURI(storage.NewFileURI(dir)); err == nil {
+		setter(l)
+	}
+}
+
+// confirmDiscard runs next at once when nothing is unsaved, otherwise after
+// the user agrees to discard the changes.
+func (f *songFile) confirmDiscard(next func()) {
+	if !f.dirty() {
+		next()
+		return
+	}
+	dialog.ShowConfirm("Discard changes?", "The song has unsaved changes. Discard them?",
+		func(ok bool) {
+			if ok {
+				next()
+			}
+		}, f.win)
+}
+
+func (f *songFile) showErr(err error) { dialog.ShowError(err, f.win) }
+
+// newSong is File → New.
+func (f *songFile) newSong() {
+	f.confirmDiscard(func() {
+		if err := f.reset(); err != nil {
+			f.showErr(err)
+		}
+	})
+}
+
+// open is File → Open….
+func (f *songFile) open() {
+	f.confirmDiscard(func() {
+		d := dialog.NewFileOpen(func(r fyne.URIReadCloser, err error) {
+			if err != nil {
+				f.showErr(err)
+				return
+			}
+			if r == nil {
+				return
+			}
+			path := r.URI().Path()
+			_ = r.Close()
+			if err := f.openFrom(path); err != nil {
+				f.showErr(err)
+			}
+		}, f.win)
+		d.SetFilter(storage.NewExtensionFileFilter([]string{filoExt}))
+		f.setLastFolder(d.SetLocation)
+		d.Show()
+	})
+}
+
+// save is File → Save: it writes to the current path, or asks for one.
+func (f *songFile) save() {
+	if f.path == "" {
+		f.saveAs()
+		return
+	}
+	if err := f.saveTo(f.path); err != nil {
+		f.showErr(err)
+	}
+}
+
+// saveAs is File → Save As….
+func (f *songFile) saveAs() {
+	d := dialog.NewFileSave(func(w fyne.URIWriteCloser, err error) {
+		if err != nil {
+			f.showErr(err)
+			return
+		}
+		if w == nil {
+			return
+		}
+		path := w.URI().Path()
+		_ = w.Close()
+		if !strings.EqualFold(filepath.Ext(path), filoExt) {
+			path = strings.TrimSuffix(path, filepath.Ext(path)) + filoExt
+		}
+		if err := f.saveTo(path); err != nil {
+			f.showErr(err)
+		}
+	}, f.win)
+	d.SetFilter(storage.NewExtensionFileFilter([]string{filoExt}))
+	name := "song" + filoExt
+	if f.path != "" {
+		name = filepath.Base(f.path)
+	}
+	d.SetFileName(name)
+	f.setLastFolder(d.SetLocation)
+	d.Show()
+}
