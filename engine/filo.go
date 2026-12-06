@@ -27,15 +27,20 @@ package engine
 //
 //	"grid": {
 //	  "bassDegrees": [{"step": 0, "degree": 3, "semitone": 0}],
-//	  "pushSteps": [15]
+//	  "pushSteps": [15],
+//	  "barChords": ["Cmaj7", "Dm7", "Em7", "Am7"]
 //	}
 //
 // bassDegrees marks bass steps (0-15) that follow the chord: degree 3, 5 or 7
 // is the chord's third, fifth or seventh and semitone (-12, 0 or 12) shifts
 // the octave. pushSteps lists chord steps (0-15) that play the next bar's
 // chord. Both are only hints: the cells stay the truth, and a marker is
-// dropped on load when its note no longer matches. Per-step chords need no
-// extra field, they are the chord cells themselves.
+// dropped on load when its note no longer matches. Per-step chords, in each
+// bar, need no extra field: they are the chord cells themselves. barChords
+// (one symbol per bar of the loop) is the progression and is written only when
+// a bar's first row holds a chord that is not the bar's own (a step-1 chord or
+// a push), which the cells alone cannot tell from the bar chord; without it
+// such a cell reads as the bar chord.
 //
 // IDs (instruments, order, patterns) are two upper-case hex digits. Each
 // pattern row is one string in the cell grammar documented in cellfmt.go; all
@@ -55,6 +60,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/ruskilli/filogen/theory"
 )
 
 // FiloFormat and FiloVersion identify the file format.
@@ -76,14 +83,17 @@ type filoFile struct {
 	Channels    []filoChannel             `json:"channels"`
 	Instruments map[string]filoInstrument `json:"instruments"`
 	Master      ChainSpec                 `json:"master"`
-	Order       []string                  `json:"order"`
-	Patterns    map[string]filoPattern    `json:"patterns"`
-	Grid        *filoGrid                 `json:"grid,omitempty"`
+	// MasterBypass is optional: true when the whole master chain is off.
+	MasterBypass bool                   `json:"master_bypass,omitempty"`
+	Order        []string               `json:"order"`
+	Patterns     map[string]filoPattern `json:"patterns"`
+	Grid         *filoGrid              `json:"grid,omitempty"`
 }
 
 type filoGrid struct {
 	BassDegrees []filoBassDegree `json:"bassDegrees,omitempty"`
 	PushSteps   []int            `json:"pushSteps,omitempty"`
+	BarChords   []string         `json:"barChords,omitempty"`
 }
 
 type filoBassDegree struct {
@@ -104,6 +114,8 @@ type filoInstrument struct {
 	Type   string             `json:"type"`
 	Params map[string]float64 `json:"params"`
 	Chain  ChainSpec          `json:"chain"`
+	// Bypass is optional: true when the whole chain is switched off.
+	Bypass bool `json:"bypass,omitempty"`
 }
 
 type filoPattern struct {
@@ -149,7 +161,7 @@ func MarshalFilo(s *Song) ([]byte, error) {
 	f := filoFile{
 		Format: FiloFormat, Version: FiloVersion, Title: s.Title, BPM: s.BPM,
 		RowsPerBeat: s.RowsPerBeat, BeatsPerBar: s.BeatsPerBar, Swing: s.Swing, SwingGrid: s.SwingGrid.String(), Transpose: s.Transpose,
-		Master:      nonNil(s.Master),
+		Master: nonNil(s.Master), MasterBypass: s.MasterBypass,
 		Instruments: map[string]filoInstrument{},
 		Patterns:    map[string]filoPattern{},
 	}
@@ -161,7 +173,7 @@ func MarshalFilo(s *Song) ([]byte, error) {
 		if params == nil {
 			params = map[string]float64{}
 		}
-		f.Instruments[hexID(in.ID)] = filoInstrument{Name: in.Name, Type: in.Type, Params: params, Chain: nonNil(in.Chain)}
+		f.Instruments[hexID(in.ID)] = filoInstrument{Name: in.Name, Type: in.Type, Params: params, Chain: nonNil(in.Chain), Bypass: in.ChainBypass}
 	}
 	for _, id := range s.Order {
 		f.Order = append(f.Order, hexID(id))
@@ -186,6 +198,11 @@ func MarshalFilo(s *Song) ([]byte, error) {
 			}
 			if s.grid.Push[i] {
 				g.PushSteps = append(g.PushSteps, i)
+			}
+		}
+		if s.grid.HasProg && s.grid.hasStep0() {
+			for _, c := range s.grid.Prog {
+				g.BarChords = append(g.BarChords, c.Symbol)
 			}
 		}
 		f.Grid = g
@@ -228,7 +245,7 @@ func UnmarshalFilo(data []byte) (*Song, error) {
 		return nil, &FiloError{Msg: fmt.Sprintf("swingGrid %q, want \"16th\" or \"8th\"", f.SwingGrid)}
 	}
 	s := &Song{Title: f.Title, BPM: f.BPM, RowsPerBeat: f.RowsPerBeat, BeatsPerBar: f.BeatsPerBar, Swing: f.Swing, SwingGrid: grid,
-		Transpose: f.Transpose, Master: f.Master}
+		Transpose: f.Transpose, Master: f.Master, MasterBypass: f.MasterBypass}
 	if s.RowsPerBeat == 0 {
 		s.RowsPerBeat = DefaultRowsPerBeat
 	}
@@ -264,7 +281,7 @@ func UnmarshalFilo(data []byte) (*Song, error) {
 		}
 		typ, params := canonicalInstrument(in.Type, in.Params)
 		s.Instruments = append(s.Instruments, Instrument{ID: id, Name: in.Name, Type: typ,
-			Params: normalizeInstrumentParams(typ, params), Chain: in.Chain})
+			Params: normalizeInstrumentParams(typ, params), Chain: in.Chain, ChainBypass: in.Bypass})
 	}
 	for _, k := range f.Order {
 		id, ok := parseHexID(k)
@@ -342,6 +359,20 @@ func UnmarshalFilo(data []byte) (*Song, error) {
 				return nil, &FiloError{Msg: fmt.Sprintf("grid.pushSteps: step %d, want 0-15", st)}
 			}
 			s.grid.Push[st] = true
+		}
+		if len(g.BarChords) > 0 {
+			if len(g.BarChords) != BarsPerLoop {
+				return nil, &FiloError{Msg: fmt.Sprintf("grid.barChords: %d chords, want %d", len(g.BarChords), BarsPerLoop)}
+			}
+			for i, sym := range g.BarChords {
+				c, err := theory.ParseChord(sym)
+				if err != nil {
+					return nil, &FiloError{Msg: fmt.Sprintf("grid.barChords: bar %d: %v", i+1, err)}
+				}
+				s.grid.Prog[i] = c.Sanitized()
+			}
+			s.grid.HasProg = true
+			s.snapStep0()
 		}
 	}
 	s.normalize()

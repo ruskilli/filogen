@@ -125,18 +125,13 @@ func buildBody(win fyne.Window, e *engine.Engine, trLabel *widget.Label) (conten
 	countIn.Checked = params.Metronome.CountIn
 	metRow := container.NewGridWithColumns(3, metOn, metLevel.obj, countIn)
 
+	hub := newFXHub(e, togglePlay)
 	grid := newStepGrid(e, togglePlay)
-	panels := container.NewGridWithColumns(3,
-		widget.NewCard("Bass", "", bassPanel(e)),
-		widget.NewCard("Chords", "", chordsPanel(e)),
-		widget.NewCard("Drums", "", drumsPanel(e)),
-	)
-	top := container.NewVBox(transport, vis.transportStrip(), swingRow, metRow, widget.NewSeparator())
+	master, stopMaster := newMasterRow(e)
+	top := container.NewVBox(transport, vis.bannerStrip(), swingRow, metRow, widget.NewSeparator())
 	body := container.NewVBox(
 		vis.card(),
-		widget.NewCard("Pattern", "", container.NewVBox(grid.obj, progressionPanel(e, togglePlay))),
-		panels,
-		widget.NewCard("Effects", "", newEffectsPanel(e)),
+		widget.NewCard("Pattern", "", container.NewVBox(grid.obj, master.obj, progressionPanel(e, togglePlay))),
 	)
 
 	done := make(chan struct{})
@@ -148,8 +143,14 @@ func buildBody(win fyne.Window, e *engine.Engine, trLabel *widget.Label) (conten
 			case <-done:
 				return
 			case <-t.C:
-				step := e.CurrentStep()
-				fyne.Do(func() { grid.setStep(step) })
+				step, bar := e.CurrentStep(), e.CurrentBar()
+				if step < 0 {
+					bar = -1
+				}
+				fyne.Do(func() {
+					grid.setStep(step)
+					grid.followBar(bar)
+				})
 			}
 		}
 	}()
@@ -160,6 +161,8 @@ func buildBody(win fyne.Window, e *engine.Engine, trLabel *widget.Label) (conten
 		if !closed {
 			closed = true
 			stopVis()
+			stopMaster()
+			hub.release()
 			close(done)
 		}
 	}, vis

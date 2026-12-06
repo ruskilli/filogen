@@ -242,6 +242,53 @@ type stepGrid struct {
 	cols [engine.StepsPerBar]*canvas.Rectangle
 	last int
 	rpb  int
+
+	// The Chord row shows and edits one bar of the loop at a time.
+	bar      int  // the shown bar, 0..BarsPerLoop-1
+	pinned   bool // the user picked the bar: do not follow the playing bar
+	barBtns  [engine.BarsPerLoop]*plainButton
+	chordBtn [engine.StepsPerBar]*chordStepButton
+}
+
+// shownBar is the bar the Chord row shows and edits.
+func (g *stepGrid) shownBar() int { return g.bar }
+
+// selectBar shows bar in the Chord row and redraws it.
+func (g *stepGrid) selectBar(bar int) {
+	g.bar = max(0, min(engine.BarsPerLoop-1, bar))
+	for i, b := range g.barBtns {
+		if b == nil {
+			continue
+		}
+		if i == g.bar {
+			b.Importance = widget.HighImportance
+		} else {
+			b.Importance = widget.LowImportance
+		}
+		b.Refresh()
+	}
+	g.refreshChords()
+}
+
+// refreshChords redraws every cell of the Chord row from the engine.
+func (g *stepGrid) refreshChords() {
+	for _, b := range g.chordBtn {
+		if b != nil {
+			b.refresh()
+		}
+	}
+}
+
+// followBar moves the Chord row to the bar being played, unless the user
+// picked a bar. bar is -1 when stopped, which also ends the pick.
+func (g *stepGrid) followBar(bar int) {
+	if bar < 0 {
+		g.pinned = false
+		return
+	}
+	if !g.pinned && bar%engine.BarsPerLoop != g.bar {
+		g.selectBar(bar % engine.BarsPerLoop)
+	}
 }
 
 func newStepGrid(e *engine.Engine, togglePlay func()) *stepGrid {
@@ -289,11 +336,13 @@ func newStepGrid(e *engine.Engine, togglePlay func()) *stepGrid {
 	for i := 0; i < engine.StepsPerBar; i++ {
 		i := i
 		bassObjs = append(bassObjs, cell(i, newBassPicker(pat.Bass[i],
-			func() theory.Chord { p := e.Pattern(); return p.ChordAt(0, i) },
+			func() theory.Chord { p := e.Pattern(); return p.ChordAt(g.bar, i) },
 			func(s engine.BassStep) {
 				e.UpdatePattern(func(p *engine.Pattern) { p.Bass[i] = s })
 			})))
-		chordObjs = append(chordObjs, cell(i, newChordStepButton(e, i, togglePlay)))
+		cb := newChordStepButton(e, i, g.shownBar, togglePlay)
+		g.chordBtn[i] = cb
+		chordObjs = append(chordObjs, cell(i, cb))
 	}
 	help := newButton("?", nil)
 	help.Importance = widget.LowImportance
@@ -321,8 +370,33 @@ func newStepGrid(e *engine.Engine, togglePlay func()) *stepGrid {
 	}
 	chordLabel := widget.NewLabelWithStyle("Chord", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	chordName := container.NewHBox(chordLabel, chordHelp)
+	// The bar selector sits above the Chord row, one button per bar.
+	var barObjs []fyne.CanvasObject
+	for i := range g.barBtns {
+		i := i
+		b := newButton(fmt.Sprintf("Bar %d", i+1), func() {
+			g.pinned = true
+			g.selectBar(i)
+		})
+		g.barBtns[i] = b
+		barObjs = append(barObjs, b)
+	}
+	clearBar := newButton("Clear bar", func() {
+		e.UpdatePattern(func(p *engine.Pattern) {
+			for st := range p.StepChords[g.bar] {
+				p.StepChords[g.bar][st] = theory.Chord{}
+			}
+		})
+		g.refreshChords()
+	})
+	barLabel := widget.NewLabelWithStyle("Chord bar", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	barRow := container.NewBorder(nil, nil,
+		rowStrip(e, "Chord bar", container.NewGridWrap(fyne.NewSize(nameColWidth, 32), barLabel), barLabel), clearBar,
+		container.NewGridWithColumns(engine.BarsPerLoop, barObjs...))
+	g.selectBar(0)
 	rows = append(rows, container.NewBorder(nil, nil, rowStrip(e, "Bass", container.NewGridWrap(fyne.NewSize(nameColWidth, 32), bassName), bassLabel), nil,
 		container.NewGridWithColumns(n, bassObjs...)),
+		barRow,
 		container.NewBorder(nil, nil, rowStrip(e, "Chord", container.NewGridWrap(fyne.NewSize(nameColWidth, 32), chordName), chordLabel), nil,
 			container.NewGridWithColumns(n, chordObjs...)))
 

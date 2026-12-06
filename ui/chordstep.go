@@ -15,11 +15,14 @@ import (
 
 // chordHelpText is the legend shown by the "?" next to the Chord row.
 const chordHelpText = "Each step is one chord trigger. The number is how many steps it is held; " +
-	"\"<\" plays the next bar's chord early (a push).\n" +
-	"Click a step to set its hold and, optionally, its own chord: several steps with their own " +
-	"chords give several chords in one bar. A step without one plays the bar's chord from the Progression.\n" +
-	"Scroll over a step to change its hold, right-click to step back. A step chord applies to every bar, " +
-	"and the bass follows the chord sounding at its step."
+	"\"<\" plays the next bar's chord early (a push). The hold is the same in every bar.\n" +
+	"The Chord bar buttons choose which of the four bars the row shows and edits. Click a step to set " +
+	"its hold and, optionally, its own chord for that bar only: \"Cmaj7 | Dm7 G7 | Em7 | Am7\" is " +
+	"G7 on step 9 of bar 2. A step without one plays the bar's chord from the Progression. " +
+	"\"Copy to all bars\" in the step popup repeats a step's chord in every bar, \"Clear bar\" removes the " +
+	"shown bar's own chords. While playing, the row follows the playing bar until you pick a bar.\n" +
+	"Scroll over a step to change its hold, right-click to step back. The bass follows the chord " +
+	"sounding at its step in the shown bar."
 
 // chordStepLabels are the hold choices of a chord step: "-" is off, a number
 // is the hold length in steps and a "<" prefix anticipates the next bar's
@@ -37,20 +40,36 @@ func chordStepLabel(s engine.ChordStep) string {
 	return strconv.Itoa(s.Length)
 }
 
-// chordStepFromLabel applies a hold label to old. The step's own chord is
-// kept, except that "-" (off) and a push ("<n", which plays the next bar's
-// chord) have none.
+// chordStepFromLabel applies a hold label to old: "-" is off, "<n" a push.
+// The step's own chords live in Pattern.StepChords, see applyHold.
 func chordStepFromLabel(l string, old engine.ChordStep) engine.ChordStep {
 	push := strings.HasPrefix(l, "<")
 	n, err := strconv.Atoi(strings.TrimPrefix(l, "<"))
 	if err != nil {
 		return engine.ChordStep{Strum: old.Strum}
 	}
-	cs := engine.ChordStep{On: true, Length: n, Push: push, Strum: old.Strum}
-	if !push {
-		cs.Chord = old.Chord
+	return engine.ChordStep{On: true, Length: n, Push: push, Strum: old.Strum}
+}
+
+// applyHold sets the hold label l on step. Off and push (which plays the next
+// bar's chord) have no own chords, in any bar.
+func applyHold(p *engine.Pattern, step int, l string) {
+	p.ChordSteps[step] = chordStepFromLabel(l, p.ChordSteps[step])
+	if !p.ChordSteps[step].On || p.ChordSteps[step].Push {
+		for bar := range p.StepChords {
+			p.StepChords[bar][step] = theory.Chord{}
+		}
 	}
-	return cs
+}
+
+// hasOwnChord reports whether step has its own chord in any bar.
+func hasOwnChord(p engine.Pattern, step int) bool {
+	for bar := range p.StepChords {
+		if _, ok := p.StepChord(bar, step); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // maxCaptionRunes is the longest chord symbol a step cell shows in full; a
@@ -58,11 +77,11 @@ func chordStepFromLabel(l string, old engine.ChordStep) engine.ChordStep {
 const maxCaptionRunes = 6
 
 // chordStepCaption is the text of a step cell: the hold alone, or the step's
-// chord on a first line (shortened with "…" when it would not fit; the popup
-// has the full symbol) and the hold below it.
-func chordStepCaption(s engine.ChordStep) string {
-	if s.On && s.HasChord() {
-		sym := []rune(s.Chord.Symbol)
+// own chord in the shown bar on a first line (shortened with "…" when it would
+// not fit; the popup has the full symbol) and the hold below it.
+func chordStepCaption(s engine.ChordStep, own theory.Chord) string {
+	if s.On && own.Symbol != "" {
+		sym := []rune(own.Symbol)
 		if len(sym) > maxCaptionRunes {
 			sym = append(sym[:maxCaptionRunes-1], '…')
 		}
@@ -90,20 +109,22 @@ var holdOptions = func() []string {
 	return out
 }()
 
-// chordStepButton is one cell of the Chord row. Tap opens the step editor
-// (hold and optional own chord), the wheel steps through the hold values and
-// secondary tap steps back.
+// chordStepButton is one cell of the Chord row. It shows the step in the bar
+// that bar() names. Tap opens the step editor (hold and optional own chord
+// for that bar), the wheel steps through the hold values and secondary tap
+// steps back.
 type chordStepButton struct {
 	plainButton
 	e      *engine.Engine
 	step   int
-	toggle func() // Space inside the popup's chord entry
+	bar    func() int // the bar shown and edited
+	toggle func()     // Space inside the popup's chord entry
 
 	pop *chordStepPopup // built on first use
 }
 
-func newChordStepButton(e *engine.Engine, step int, toggle func()) *chordStepButton {
-	b := &chordStepButton{e: e, step: step, toggle: toggle}
+func newChordStepButton(e *engine.Engine, step int, bar func() int, toggle func()) *chordStepButton {
+	b := &chordStepButton{e: e, step: step, bar: bar, toggle: toggle}
 	b.Importance = widget.LowImportance
 	b.OnTapped = b.showPopup
 	b.ExtendBaseWidget(b)
@@ -111,23 +132,29 @@ func newChordStepButton(e *engine.Engine, step int, toggle func()) *chordStepBut
 	return b
 }
 
-func (b *chordStepButton) current() engine.ChordStep { return b.e.Pattern().ChordSteps[b.step] }
+// current returns the step and its own chord in the shown bar.
+func (b *chordStepButton) current() (engine.ChordStep, theory.Chord) {
+	p := b.e.Pattern()
+	own, _ := p.StepChord(b.bar(), b.step)
+	return p.ChordSteps[b.step], own
+}
 
 // refresh redraws the caption from the engine.
 func (b *chordStepButton) refresh() { b.SetText(chordStepCaption(b.current())) }
 
-// update applies fn to the step and redraws.
-func (b *chordStepButton) update(fn func(*engine.ChordStep)) {
-	b.e.UpdatePattern(func(p *engine.Pattern) { fn(&p.ChordSteps[b.step]) })
+// update applies fn to the pattern and redraws.
+func (b *chordStepButton) update(fn func(*engine.Pattern)) {
+	b.e.UpdatePattern(fn)
 	b.refresh()
 }
 
-// cycle moves the hold d values on. A step with its own chord skips the push
-// values, which would drop the chord.
+// cycle moves the hold d values on. A step with an own chord (in any bar)
+// skips the push values, which would drop the chords.
 func (b *chordStepButton) cycle(d int) {
-	old := b.current()
+	p := b.e.Pattern()
+	old := p.ChordSteps[b.step]
 	labels := chordStepLabels
-	if old.On && old.HasChord() {
+	if old.On && hasOwnChord(p, b.step) {
 		labels = nil
 		for _, l := range chordStepLabels {
 			if !strings.HasPrefix(l, "<") {
@@ -142,7 +169,7 @@ func (b *chordStepButton) cycle(d int) {
 		}
 	}
 	next := labels[(idx+d+len(labels))%len(labels)]
-	b.update(func(s *engine.ChordStep) { *s = chordStepFromLabel(next, old) })
+	b.update(func(p *engine.Pattern) { applyHold(p, b.step, next) })
 }
 
 // TappedSecondary implements fyne.SecondaryTappable: previous hold value.
@@ -200,7 +227,7 @@ func newChordStepPopup(owner *chordStepButton) *chordStepPopup {
 		for i, o := range holdOptions {
 			if o == opt {
 				l := chordStepLabels[i]
-				owner.update(func(s *engine.ChordStep) { *s = chordStepFromLabel(l, *s) })
+				owner.update(func(pt *engine.Pattern) { applyHold(pt, owner.step, l) })
 			}
 		}
 		p.sync()
@@ -220,45 +247,53 @@ func newChordStepPopup(owner *chordStepButton) *chordStepPopup {
 		if err != nil {
 			return
 		}
-		owner.update(func(s *engine.ChordStep) {
-			if !s.On {
+		owner.update(func(pt *engine.Pattern) {
+			if s := &pt.ChordSteps[owner.step]; !s.On {
 				s.On, s.Length = true, 4
 			}
-			s.Chord, s.Push = c, false
+			pt.SetStepChord(owner.bar(), owner.step, c)
 		})
 		p.syncHoldAndState()
 	}
 	p.bar = newChordBar(p.entry)
 	useBar := newButton("Use the bar's chord", func() {
-		owner.update(func(s *engine.ChordStep) { s.Chord = theory.Chord{} })
+		owner.update(func(pt *engine.Pattern) { pt.SetStepChord(owner.bar(), owner.step, theory.Chord{}) })
 		p.sync()
 	})
-	p.content = container.NewGridWrap(fyne.NewSize(300, 270), container.NewVBox(
+	copyAll := newButton("Copy to all bars", func() {
+		owner.update(func(pt *engine.Pattern) {
+			own, _ := pt.StepChord(owner.bar(), owner.step)
+			pt.SetStepChordAllBars(owner.step, own)
+		})
+		p.sync()
+	})
+	p.content = container.NewGridWrap(fyne.NewSize(300, 300), container.NewVBox(
 		p.title,
 		container.NewBorder(nil, nil, widget.NewLabel("Hold"), nil, p.hold),
 		widget.NewSeparator(),
 		p.state,
 		p.bar.obj,
-		useBar,
+		container.NewGridWithColumns(2, useBar, copyAll),
 	))
 	return p
 }
 
 // syncHoldAndState shows the step's hold and what it plays.
 func (p *chordStepPopup) syncHoldAndState() {
-	cs := p.owner.current()
+	cs, own := p.owner.current()
+	bar := p.owner.bar() + 1
 	p.syncing = true
 	defer func() { p.syncing = false }()
 	p.hold.SetSelected(holdOptions[indexOf(chordStepLabels, chordStepLabel(cs))])
 	switch {
-	case cs.On && cs.HasChord():
-		p.state.SetText("Own chord: " + cs.Chord.Symbol)
+	case cs.On && own.Symbol != "":
+		p.state.SetText(fmt.Sprintf("Own chord in bar %d: %s", bar, own.Symbol))
 	case cs.On && cs.Push:
-		p.state.SetText("Plays the next bar's chord. Pick a chord to give this step its own.")
+		p.state.SetText(fmt.Sprintf("Plays the next bar's chord. Pick a chord to give this step its own in bar %d.", bar))
 	case cs.On:
-		p.state.SetText("Plays the bar's chord. Pick a chord to give this step its own.")
+		p.state.SetText(fmt.Sprintf("Plays bar %d's chord. Pick a chord to give this step its own in bar %d.", bar, bar))
 	default:
-		p.state.SetText("Off. Pick a chord to switch the step on with its own chord.")
+		p.state.SetText(fmt.Sprintf("Off. Pick a chord to switch the step on with its own chord in bar %d.", bar))
 	}
 }
 
@@ -274,12 +309,12 @@ func indexOf(l []string, v string) int {
 // sync loads the step's state into the widgets without writing it back.
 func (p *chordStepPopup) sync() {
 	pat := p.owner.e.Pattern()
-	cs := pat.ChordSteps[p.owner.step]
-	sym := pat.Progression[0].Symbol
-	if cs.On && cs.HasChord() {
-		sym = cs.Chord.Symbol
+	bar := p.owner.bar()
+	sym := pat.Progression[bar].Symbol
+	if own, ok := pat.StepChord(bar, p.owner.step); ok {
+		sym = own.Symbol
 	}
-	p.title.SetText(fmt.Sprintf("Step %d", p.owner.step+1))
+	p.title.SetText(fmt.Sprintf("Step %d, bar %d", p.owner.step+1, bar+1))
 	p.syncing = true
 	p.entry.SetText(sym)
 	p.syncing = false
