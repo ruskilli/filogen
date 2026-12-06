@@ -9,9 +9,9 @@ const (
 	StepsPerBar = 16
 	// BarsPerLoop is the length of the chord progression in bars.
 	BarsPerLoop = 4
-	// TempoMin and TempoMax are the tempo range offered to users, in BPM.
-	TempoMin = 60
-	TempoMax = 110
+	// TempoMin and TempoMax are the tempo range of the engine and the UI, in BPM.
+	TempoMin = 45
+	TempoMax = 300
 	// Channels is the output channel count (stereo).
 	Channels = 2
 	// SwingMax is the largest swing amount (the knob runs 0..1).

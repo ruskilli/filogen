@@ -43,7 +43,7 @@ func DefaultParams() Params {
 }
 
 func (p *Params) sanitize() {
-	p.Tempo = clamp(p.Tempo, 40, 200)
+	p.Tempo = clamp(p.Tempo, TempoMin, TempoMax)
 	p.Swing = clamp(p.Swing, 0, SwingMax)
 	if p.SwingGrid != Swing8 {
 		p.SwingGrid = Swing16

@@ -468,7 +468,7 @@ func (e *Engine) playCell(ch *channel, c Cell) {
 	case 'F':
 		switch p := int(c.FxParam); {
 		case p >= 0x20:
-			e.bpm = float64(p)
+			e.bpm = clamp(float64(p), TempoMin, TempoMax)
 		case p > 0:
 			e.speed = p
 		}

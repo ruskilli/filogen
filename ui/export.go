@@ -24,7 +24,7 @@ var (
 	exportFormatNames = []string{"WAV", "MP3", "PCM"}
 	exportFormats     = map[string]export.Format{"WAV": export.WAV, "MP3": export.MP3, "PCM": export.PCM}
 	exportExtensions  = map[string]string{"WAV": ".wav", "MP3": ".mp3", "PCM": ".pcm"}
-	exportBarChoices  = []string{"4", "8", "16", "32"}
+	exportBarChoices  = []string{"4", "8", "16", "32", "64"}
 )
 
 // barRenderer is the part of engine.Engine that exporting needs.

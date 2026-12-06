@@ -38,7 +38,7 @@ import (
 //	Cxx  set volume, 00..40 (hex, 0..64)
 //	Dxx  pattern break: continue at row xx of the next order position
 //	Fxx  xx < 20: set speed (ticks per row, affects effect rates only);
-//	     xx >= 20: set tempo to xx BPM (runtime only, the song BPM is kept)
+//	     xx >= 20 (hex): set tempo to xx BPM, kept within TempoMin..TempoMax (runtime only, the song BPM is kept)
 //	Lxx  filter cutoff of the channel's bass/chords voice, 00..FF mapped
 //	     exponentially over the instrument's useful range; reset by the next
 //	     cell that names an instrument
@@ -367,7 +367,7 @@ func (s *Song) SetChannelCount(n int) error {
 // normalize clamps every continuous value into range and fills instrument
 // parameter defaults. It does not check structure (see Validate).
 func (s *Song) normalize() {
-	s.BPM = clamp(s.BPM, 20, 300)
+	s.BPM = clamp(s.BPM, TempoMin, TempoMax)
 	s.Swing = clamp(s.Swing, 0, SwingMax)
 	if s.SwingGrid != Swing8 {
 		s.SwingGrid = Swing16
@@ -410,8 +410,8 @@ func (s *Song) normalize() {
 
 // Validate checks the song structure and reports the first problem.
 func (s *Song) Validate() error {
-	if !(s.BPM >= 20 && s.BPM <= 300) {
-		return fmt.Errorf("engine: bpm %v out of range 20..300", s.BPM)
+	if !(s.BPM >= TempoMin && s.BPM <= TempoMax) {
+		return fmt.Errorf("engine: bpm %v out of range %d..%d", s.BPM, TempoMin, TempoMax)
 	}
 	if s.RowsPerBeat < 1 || s.RowsPerBeat > MaxRowsPerBeat {
 		return fmt.Errorf("engine: rowsPerBeat %d out of range 1..%d", s.RowsPerBeat, MaxRowsPerBeat)

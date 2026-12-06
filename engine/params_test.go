@@ -12,7 +12,7 @@ func TestSetParamsClampsEachFieldToItsRange(t *testing.T) {
 		get    func(Params) float64
 		lo, hi float64
 	}{
-		{"Tempo", func(p *Params, v float64) { p.Tempo = v }, func(p Params) float64 { return p.Tempo }, 40, 200},
+		{"Tempo", func(p *Params, v float64) { p.Tempo = v }, func(p Params) float64 { return p.Tempo }, TempoMin, TempoMax},
 		{"Swing", func(p *Params, v float64) { p.Swing = v }, func(p Params) float64 { return p.Swing }, 0, SwingMax},
 		{"Master", func(p *Params, v float64) { p.Master = v }, func(p Params) float64 { return p.Master }, 0, 1},
 		{"Kick", func(p *Params, v float64) { p.Drums.KickLevel = v }, func(p Params) float64 { return p.Drums.KickLevel }, 0, 1},
