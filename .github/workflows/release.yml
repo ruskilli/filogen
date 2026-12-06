@@ -180,7 +180,7 @@ jobs:
       - name: Cross-compile filogen-render (pure Go, no cgo)
         run: |
           version="$(scripts/version.sh)"
-          for target in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/amd64 darwin/arm64; do
+          for target in linux/amd64 linux/arm64 windows/amd64 windows/arm64 darwin/arm64; do
             os="${target%/*}" arch="${target#*/}"
             ext=""; [ "$os" = windows ] && ext=".exe"
             CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
@@ -196,7 +196,7 @@ jobs:
           scripts/package.sh windows amd64 "$version"
           scripts/package.sh darwin universal "$version"
           # Standalone filogen-render archives for all six targets.
-          for target in linux_amd64 linux_arm64 windows_amd64 windows_arm64 darwin_amd64 darwin_arm64; do
+          for target in linux_amd64 linux_arm64 windows_amd64 windows_arm64 darwin_arm64; do
             scripts/package.sh "cli-${target%_*}" "${target#*_}" "$version" "build-render/$target"
           done
           cd dist
