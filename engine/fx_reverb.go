@@ -84,6 +84,21 @@ func init() {
 	})
 }
 
+// loopPowerGain is the power gain of a comb feedback loop for white noise,
+// averaged over the delay-line phase: the mean over frequency of
+// 1/(1 - g^2 |L(w)|^2), where L is the one-pole damping low-pass with
+// coefficient damp. It is 1/(1-g^2) when damp is 0.
+func loopPowerGain(g, damp float64) float64 {
+	const steps = 64
+	var sum float64
+	for k := 0; k < steps; k++ {
+		w := math.Pi * (float64(k) + 0.5) / steps
+		l2 := (1 - damp) * (1 - damp) / (1 - 2*damp*math.Cos(w) + damp*damp)
+		sum += 1 / (1 - g*g*l2)
+	}
+	return sum / steps
+}
+
 func (r *reverb) Reset() {
 	r.pre.reset()
 	r.hp.Reset()
@@ -120,7 +135,7 @@ func (r *reverb) Process(buf [][2]float32) {
 			g := math.Pow(10, -3*float64(len(r.combs[ch][i].buf))/(r.sr*rt60))
 			g = min(g, revMaxG)
 			gain[ch][i] = g
-			inScale[ch][i] = math.Sqrt(1 - g*g)
+			inScale[ch][i] = 1 / math.Sqrt(loopPowerGain(g, damp))
 		}
 	}
 	const outScale = 0.35355339059327373 // 1/sqrt(revCombs)
@@ -153,8 +168,9 @@ func (r *reverb) Process(buf [][2]float32) {
 			for k := range r.aps[ch] {
 				a := &r.aps[ch][k]
 				b := a.buf[a.idx]
-				a.buf[a.idx] = flushDenormal(sum + b*revAPGain)
-				sum = b - sum
+				v := flushDenormal(sum + b*revAPGain)
+				a.buf[a.idx] = v
+				sum = b - revAPGain*v
 				if a.idx++; a.idx == len(a.buf) {
 					a.idx = 0
 				}
