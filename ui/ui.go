@@ -1,0 +1,97 @@
+// Package ui builds the filogen Fyne interface around an engine.Engine.
+// It deliberately does not import fyne.io/fyne/v2/app so that it can be
+// type-checked and tested without OpenGL/X11 (see ui_test.go).
+package ui
+
+import (
+	"time"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/widget"
+
+	"github.com/ruskilli/filogen/engine"
+)
+
+// Build creates the main window content for e. The returned stop function
+// ends the playhead polling goroutine; call it when the window closes.
+func Build(win fyne.Window, e *engine.Engine) (content fyne.CanvasObject, stop func()) {
+	params := e.Params()
+
+	playBtn := widget.NewButton("Play", nil)
+	playBtn.OnTapped = func() {
+		if e.IsPlaying() {
+			e.Stop()
+			playBtn.SetText("Play")
+		} else {
+			e.Play()
+			playBtn.SetText("Stop")
+		}
+	}
+	tempo := newControl("Tempo", linearMap(engine.TempoMin, engine.TempoMax), params.Tempo, "%.0f BPM", func(v float64) {
+		e.UpdateParams(func(p *engine.Params) { p.Tempo = v })
+	})
+	swing := newControl("Swing", linearMap(0, 100), params.Swing*100, "%.0f%%", func(v float64) {
+		e.UpdateParams(func(p *engine.Params) { p.Swing = v / 100 })
+	})
+	swingGrid := widget.NewRadioGroup([]string{"8th", "16th"}, func(n string) {
+		if g, ok := engine.ParseSwingGrid(n); ok {
+			e.UpdateParams(func(p *engine.Params) { p.SwingGrid = g })
+		}
+	})
+	swingGrid.Horizontal = true
+	swingGrid.Selected = params.SwingGrid.String()
+	swingHint := widget.NewLabel("triplet \u2248 67%")
+	export := widget.NewButton("Export…", func() { showExport(win, e) })
+	transport := container.NewGridWithColumns(3, playBtn, tempo.obj, export)
+	swingRow := container.NewGridWithColumns(3, swing.obj, swingGrid, swingHint)
+	metOn := widget.NewCheck("Metronome", func(on bool) {
+		e.UpdateParams(func(p *engine.Params) { p.Metronome.On = on })
+	})
+	metOn.Checked = params.Metronome.On
+	metLevel := newControl("Click", linearMap(0, 1), params.Metronome.Level, "%.2f", func(v float64) {
+		e.UpdateParams(func(p *engine.Params) { p.Metronome.Level = v })
+	})
+	countIn := widget.NewCheck("Count-in", func(on bool) {
+		e.UpdateParams(func(p *engine.Params) { p.Metronome.CountIn = on })
+	})
+	countIn.Checked = params.Metronome.CountIn
+	metRow := container.NewGridWithColumns(3, metOn, metLevel.obj, countIn)
+
+	grid := newStepGrid(e)
+	panels := container.NewGridWithColumns(2,
+		widget.NewCard("Bass", "", bassPanel(e)),
+		widget.NewCard("Chords", "", chordsPanel(e)),
+		widget.NewCard("Drums", "", drumsPanel(e)),
+		widget.NewCard("Lo-fi FX", "", fxPanel(e)),
+	)
+	body := container.NewVBox(
+		transport,
+		swingRow,
+		metRow,
+		widget.NewCard("Pattern", "", container.NewVBox(grid.obj, progressionPanel(e))),
+		panels,
+	)
+
+	done := make(chan struct{})
+	go func() {
+		t := time.NewTicker(33 * time.Millisecond)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+				step := e.CurrentStep()
+				fyne.Do(func() { grid.setStep(step) })
+			}
+		}
+	}()
+	var closed bool
+	return container.NewVScroll(body), func() {
+		if !closed {
+			closed = true
+			close(done)
+		}
+	}
+}

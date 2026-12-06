@@ -1,0 +1,7 @@
+*.wav
+/filogen
+/filogen-render
+*.exe
+*.test
+*.mp3
+*.pcm
