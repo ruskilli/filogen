@@ -39,7 +39,7 @@ func init() {
 			ParamSpec{Name: "rate", Label: "Rate", Min: 0.05, Max: 5, Default: 0.6, Unit: "Hz", Log: true},
 			ParamSpec{Name: "depth", Label: "Depth", Min: 0, Max: 1, Default: 0.5},
 			ParamSpec{Name: "voices", Label: "Voices", Min: 1, Max: choMaxVoice, Default: 2},
-			ParamSpec{Name: "spread", Label: "Stereo spread", Min: 0, Max: 1, Default: 0.6},
+			ParamSpec{Name: "spread", Label: "Spread", Min: 0, Max: 1, Default: 0.6},
 			mixSpec(0.5))
 		return c
 	})

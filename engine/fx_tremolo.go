@@ -30,8 +30,8 @@ func init() {
 		t.init("tremolo", Processor,
 			ParamSpec{Name: "rate", Label: "Rate", Min: 0.5, Max: 15, Default: 4, Unit: "Hz", Log: true},
 			ParamSpec{Name: "depth", Label: "Depth", Min: 0, Max: 1, Default: 0.5},
-			ParamSpec{Name: "shape", Label: "Shape (sine to square)", Min: 0, Max: 1, Default: 0},
-			ParamSpec{Name: "stereo", Label: "Stereo (auto-pan)", Min: 0, Max: 1, Default: 0},
+			ParamSpec{Name: "shape", Label: "Shape", Min: 0, Max: 1, Default: 0},
+			ParamSpec{Name: "stereo", Label: "Auto-pan", Min: 0, Max: 1, Default: 0},
 			mixSpec(1))
 		return t
 	})

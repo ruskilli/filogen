@@ -89,13 +89,13 @@ func init() {
 			ParamSpec{Name: "resonance", Label: "Resonance", Min: 0, Max: 1, Default: 0.6},
 			ParamSpec{Name: "attack", Label: "Attack", Min: 1, Max: 100, Default: 4, Unit: "ms", Log: true},
 			ParamSpec{Name: "release", Label: "Release", Min: 20, Max: 1000, Default: 130, Unit: "ms", Log: true},
-			ParamSpec{Name: "mode", Label: "Voicing (wah-LP)", Min: 0, Max: 1, Default: 0},
+			ParamSpec{Name: "mode", Label: "Voicing", Min: 0, Max: 1, Default: 0},
 			ParamSpec{Name: "level", Label: "Level", Min: -24, Max: 6, Default: 0, Unit: "dB"},
 			mixSpec(1),
 			ParamSpec{Name: "source", Label: "Source", Min: 0, Max: 2, Default: 0, Choices: []string{"Envelope", "LFO", "Manual"}},
 			ParamSpec{Name: "pedal", Label: "Pedal", Min: 0, Max: 1, Default: 0.5},
 			ParamSpec{Name: "rate", Label: "LFO rate", Min: 0.1, Max: 12, Default: 2, Unit: "Hz", Log: true},
-			ParamSpec{Name: "direction", Label: "Direction (up-down)", Min: 0, Max: 1, Default: 0})
+			ParamSpec{Name: "direction", Label: "Direction", Min: 0, Max: 1, Default: 0})
 		return a
 	})
 }
