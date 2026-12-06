@@ -114,7 +114,7 @@ jobs:
   # slices on this Apple Silicon runner and joins them with lipo. The Intel
   # runner (macos-13) is retired, and macOS minutes cost 10x, so one job.
   gui-macos:
-    name: gui macOS universal
+    name: gui macOS arm64
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
@@ -130,24 +130,25 @@ jobs:
           case "$appver" in [0-9]*.[0-9]*.[0-9]*) ;; *) appver=0.0.0 ;; esac
           go install fyne.io/tools/cmd/fyne@v1.7.5
           root="$PWD"
-          out="$root/build/darwin_universal"
+          out="$root/build/darwin_arm64"
           mkdir -p "$out"
           (cd "$out" && GOFLAGS="-ldflags=-X=main.version=$version" fyne package -os darwin --release --name filogen \
             --src "$root/cmd/filogen" \
             --icon "$root/assets/icons/hicolor/512x512/apps/io.github.ruskilli.filogen.png" \
             --app-id io.github.ruskilli.filogen --app-version "$appver" -v)
           test -d "$out/filogen.app"
-          for arch in amd64 arm64; do
-            CGO_ENABLED=0 GOOS=darwin GOARCH=$arch go build -trimpath \
-              -ldflags "-s -w -X main.version=$version" -o "$RUNNER_TEMP/render-$arch" ./cmd/filogen-render
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath \
+            -ldflags "-s -w -X main.version=$version" -o "$out/filogen-render" ./cmd/filogen-render
+          for f in "$out/filogen.app/Contents/MacOS/filogen" "$out/filogen-render"; do
+            archs="$(lipo -archs "$f")"
+            echo "$f: $archs"
+            [ "$archs" = "arm64" ] || { echo "expected arm64 only: $f" >&2; exit 1; }
           done
-          lipo -create -output "$out/filogen-render" "$RUNNER_TEMP/render-amd64" "$RUNNER_TEMP/render-arm64"
-          lipo -archs "$out/filogen.app/Contents/MacOS/filogen" "$out/filogen-render"
-          tar -czf build-darwin-universal.tgz build
+          tar -czf build-darwin-arm64.tgz build
       - uses: actions/upload-artifact@v4
         with:
-          name: build-darwin-universal
-          path: build-darwin-universal.tgz
+          name: build-darwin-arm64
+          path: build-darwin-arm64.tgz
           if-no-files-found: error
 
   # Archives, checksums and the draft release. Everything pure Go is built here.
