@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=filogen
+GenericName=Lo-fi music generator
+Comment=Generate lo-fi background music
+Exec=filogen
+Icon=io.github.ruskilli.filogen
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+Keywords=lofi;music;generator;beats;
+# X11: GLFW sets WM_CLASS (instance and class) to the window title, "filogen".
+# Wayland: the app_id is the Fyne app ID, which matches this file's name.
+StartupWMClass=filogen

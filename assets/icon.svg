@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>filogen</title>
+  <!-- Keep in sync with cmd/filogen-icon/main.go (same shapes, same numbers). -->
+  <rect width="512" height="512" rx="112" fill="#26222b"/>
+  <!-- cassette body -->
+  <rect x="64" y="120" width="384" height="272" rx="32" fill="#efe3c8"/>
+  <!-- label -->
+  <rect x="100" y="148" width="312" height="84" rx="14" fill="#d9824f"/>
+  <!-- tape window -->
+  <rect x="128" y="260" width="256" height="100" rx="50" fill="#26222b"/>
+  <!-- reels -->
+  <circle cx="188" cy="310" r="34" fill="#4f9a94"/>
+  <circle cx="324" cy="310" r="34" fill="#4f9a94"/>
+  <circle cx="188" cy="310" r="12" fill="#efe3c8"/>
+  <circle cx="324" cy="310" r="12" fill="#efe3c8"/>
+</svg>

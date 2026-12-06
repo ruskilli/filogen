@@ -31,6 +31,29 @@ Export formats (`export/`): `.wav` (16-bit stereo), `.mp3` (128 kbps CBR, no ID3
 encoded by pure-Go [shine-mp3](https://github.com/braheezy/shine-mp3), LGPL-2) and
 `.pcm`/`.raw` (headerless 16-bit signed little-endian stereo).
 
+## Install as a desktop app
+
+    scripts/install-desktop.sh      # builds ~/.local/bin/filogen, installs icons + launcher
+    scripts/uninstall-desktop.sh    # removes them again
+
+No sudo: everything goes under `~/.local`. Log out and in (or restart the
+dock) if the icon does not show up at once. The icon (a cassette) is drawn by
+`go run ./cmd/filogen-icon` from the design in `assets/icon.svg`.
+
+* **Taskbar grouping.** On X11 GLFW sets `WM_CLASS` to the window title
+  (`filogen`), which the launcher's `StartupWMClass=filogen` matches. On Wayland
+  the `app_id` is the Fyne app ID `io.github.ruskilli.filogen`, which matches the
+  launcher's file name. Both only link the window to the launcher when the
+  launcher is installed; under `go run` the process is a temporary binary, but
+  the window class is the same, so grouping still works once installed.
+  The window title must stay `filogen`.
+* **Tray.** A tray icon offers Play/Stop, Show filogen and Quit. On GNOME it needs
+  the AppIndicator/StatusNotifier extension
+  (`sudo apt install gnome-shell-extension-appindicator`, then enable it).
+  Closing the window quits the app; it does not hide to the tray, because on
+  desktops without a tray the hidden window could not be brought back.
+* `fyne package -os linux` also works (see `FyneApp.toml`).
+
 ## Test
 
     CGO_ENABLED=0 go test ./engine/... ./ui/...

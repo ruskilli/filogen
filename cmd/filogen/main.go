@@ -10,9 +10,12 @@ import (
 	"fyne.io/fyne/v2/app"
 	"github.com/ebitengine/oto/v3"
 
+	"github.com/ruskilli/filogen/assets"
 	"github.com/ruskilli/filogen/engine"
 	"github.com/ruskilli/filogen/ui"
 )
+
+const appID = "io.github.ruskilli.filogen"
 
 func main() {
 	if err := run(); err != nil {
@@ -40,12 +43,18 @@ func run() error {
 	player.Play()
 	defer player.Close()
 
-	a := app.NewWithID("io.github.ruskilli.filogen")
+	a := app.NewWithID(appID)
+	a.SetIcon(assets.Icon)
+	// The window title doubles as the X11 WM_CLASS (GLFW uses it for both
+	// instance and class); the .desktop file's StartupWMClass must match it.
+	// Do not rename it without updating assets/io.github.ruskilli.filogen.desktop.
 	win := a.NewWindow("filogen")
+	win.SetIcon(assets.Icon)
 	content, stop := ui.Build(win, eng)
 	defer stop()
 	win.SetContent(content)
 	win.Resize(fyne.NewSize(1000, 720))
+	setupTray(a, win, eng)
 	win.ShowAndRun()
 	return nil
 }

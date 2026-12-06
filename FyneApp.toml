@@ -1,0 +1,6 @@
+[Details]
+  Icon = "assets/icons/hicolor/512x512/apps/io.github.ruskilli.filogen.png"
+  Name = "filogen"
+  ID = "io.github.ruskilli.filogen"
+  Version = "0.1.0"
+  Build = 1
