@@ -95,6 +95,7 @@ func buildBody(win fyne.Window, e *engine.Engine, trLabel *widget.Label) (conten
 	}
 	playBtn.OnTapped = togglePlay
 	installSpaceToggle(win.Canvas(), togglePlay)
+	installMuteSoloShortcuts(win.Canvas(), e)
 	tempo := newControl("Tempo", linearMap(engine.TempoMin, engine.TempoMax), params.Tempo, "%.0f BPM", func(v float64) {
 		e.UpdateParams(func(p *engine.Params) { p.Tempo = v })
 	})

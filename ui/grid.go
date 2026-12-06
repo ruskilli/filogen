@@ -300,7 +300,7 @@ func newStepGrid(e *engine.Engine) *stepGrid {
 	// row puts a fixed-width name column left of the 16 step cells.
 	row := func(name string, cells []fyne.CanvasObject) fyne.CanvasObject {
 		l := widget.NewLabelWithStyle(name, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-		return container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(56, 32), l), nil,
+		return container.NewBorder(nil, nil, rowStrip(e, name, container.NewGridWrap(fyne.NewSize(56, 32), l), l), nil,
 			container.NewGridWithColumns(n, cells...))
 	}
 
@@ -356,8 +356,9 @@ func newStepGrid(e *engine.Engine) *stepGrid {
 			pu.ShowAtPosition(pos.Add(fyne.NewPos(0, help.Size().Height)))
 		}
 	}
-	bassName := container.NewHBox(widget.NewLabelWithStyle("Bass", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}), help)
-	rows = append(rows, container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(56, 32), bassName), nil,
+	bassLabel := widget.NewLabelWithStyle("Bass", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	bassName := container.NewHBox(bassLabel, help)
+	rows = append(rows, container.NewBorder(nil, nil, rowStrip(e, "Bass", container.NewGridWrap(fyne.NewSize(56, 32), bassName), bassLabel), nil,
 		container.NewGridWithColumns(n, bassObjs...)), row("Chord", chordObjs))
 
 	g.obj = container.NewVBox(rows...)
