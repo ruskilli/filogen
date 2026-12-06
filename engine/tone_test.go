@@ -13,8 +13,10 @@ var wantTones = []string{"epiano", "harpsichord", "keys", "organ", "pad", "piano
 
 func TestToneRegistry(t *testing.T) {
 	got := ToneTypes()
-	if !slices.Equal(got, wantTones) {
-		t.Fatalf("ToneTypes = %v, want %v", got, wantTones)
+	want := slices.Concat(wantTones, malletTones)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("ToneTypes = %v, want %v", got, want)
 	}
 	if _, err := NewToneGen("nope"); err == nil {
 		t.Fatal("unknown tone type did not fail")
