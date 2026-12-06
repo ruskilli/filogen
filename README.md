@@ -1,3 +1,5 @@
+![filogen logo](assets/icons/hicolor/512x512/apps/io.github.ruskilli.filogen.png)
+
 # filogen
 
 A small lo-fi background-music generator in Go: boom-bap drums, a resonant
