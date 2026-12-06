@@ -64,3 +64,11 @@ func (b *bass) next() float64 {
 	lp, _, _ := b.filter.Process(b.osc.Next(b.p.Waveform, b.freq))
 	return lp * amp * b.vel * b.p.Level * (1 - 0.3*b.p.Resonance)
 }
+
+// setPitch moves the live pitch to midi; direct skips the glide.
+func (b *bass) setPitch(midi float64, direct bool) {
+	b.target = midiToFreq(midi)
+	if direct {
+		b.freq = b.target
+	}
+}

@@ -65,8 +65,8 @@ type chordVoice struct {
 	delay      int // samples before the voice starts (strum)
 }
 
-func (v *chordVoice) pad() float64 {
-	dt := v.freq / SampleRate
+func (v *chordVoice) pad(r float64) float64 {
+	dt := v.freq * r / SampleRate
 	s := oscSample(Saw, v.ph[0], dt*padDetuneDown) +
 		oscSample(Triangle, v.ph[1], dt) +
 		oscSample(Saw, v.ph[2], dt*padDetuneUp)
@@ -76,13 +76,13 @@ func (v *chordVoice) pad() float64 {
 	return s * 0.33
 }
 
-func (v *chordVoice) keys() float64 {
+func (v *chordVoice) keys(r float64) float64 {
 	p := v.ph[0]
 	m := 1.6*v.modA*math.Sin(2*math.Pi*p) + 0.9*v.modB*math.Sin(2*math.Pi*14*p)
 	s := math.Sin(2*math.Pi*p + m)
 	v.modA *= keysModACoef
 	v.modB *= keysModBCoef
-	v.ph[0] = wrap(p + v.freq/SampleRate)
+	v.ph[0] = wrap(p + v.freq*r/SampleRate)
 	return s
 }
 
@@ -100,6 +100,8 @@ type chords struct {
 	lpL, lpR  SVF
 	tremPhase float64
 	counter   uint64
+	pitchMul  float64 // live pitch ratio from effects; 0 means 1
+	volMul    float64 // live volume from the tracker volume column; 0 means 1
 }
 
 func (c *chords) setParams(p ChordParams) {
@@ -167,6 +169,10 @@ func (c *chords) alloc() *chordVoice {
 
 func (c *chords) next() (float64, float64) {
 	var l, r float64
+	ratio := c.pitchMul
+	if ratio == 0 {
+		ratio = 1
+	}
 	for i := range c.voices {
 		v := &c.voices[i]
 		if !v.active {
@@ -183,9 +189,9 @@ func (c *chords) next() (float64, float64) {
 		}
 		var s float64
 		if c.p.Mode == ChordKeys {
-			s = v.keys()
+			s = v.keys(ratio)
 		} else {
-			s = v.pad()
+			s = v.pad(ratio)
 		}
 		s *= amp * voiceGain
 		l += s * v.panL
@@ -194,9 +200,19 @@ func (c *chords) next() (float64, float64) {
 	l, _, _ = c.lpL.Process(l)
 	r, _, _ = c.lpR.Process(r)
 	g := c.p.Level
+	if c.volMul != 0 {
+		g *= c.volMul
+	}
 	if c.p.Mode == ChordKeys {
 		c.tremPhase = wrap(c.tremPhase + tremoloRate/SampleRate)
 		g *= 1 - tremoloDepth*0.5*(1+math.Sin(2*math.Pi*c.tremPhase))
 	}
 	return l * g, r * g
+}
+
+// setCutoff overrides the low-pass cutoff until the next setParams.
+func (c *chords) setCutoff(hz float64) {
+	c.p.Cutoff = hz
+	c.lpL.Set(hz, 0.1)
+	c.lpR.Set(hz, 0.1)
 }

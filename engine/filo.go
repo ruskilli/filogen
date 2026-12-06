@@ -1,0 +1,367 @@
+package engine
+
+// The .filo song format is UTF-8 JSON:
+//
+//	{
+//	  "format": "filogen", "version": 1,
+//	  "title": "...", "bpm": 80, "rowsPerBeat": 4, "beatsPerBar": 4,
+//	  "swing": 0.6, "swingGrid": "16th",          // "16th" or "8th"
+//	  "transpose": 0,                              // optional, semitones
+//	  "channels": [{"name": "kick", "pan": 0}, ...],
+//	  "instruments": {"01": {"name": "kick", "type": "kick",
+//	                         "params": {"level": 0.9}, "chain": []}, ...},
+//	  "master": [{"type": "tape", "params": {...}}],
+//	  "order": ["00", "01"],
+//	  "patterns": {"00": {"rows": ["C-4 01 40 ... | ... .. .. ...", ...]}}
+//	}
+//
+// IDs (instruments, order, patterns) are two upper-case hex digits. Each
+// pattern row is one string in the cell grammar documented in cellfmt.go; all
+// rows of a pattern have the same number of channels, which must match the
+// "channels" list (when the list is absent it is taken from the first
+// pattern). Unknown top-level fields are ignored. MarshalFilo writes the
+// canonical form (UnmarshalFilo followed by MarshalFilo reproduces it byte
+// for byte), indented two spaces with a trailing newline.
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// FiloFormat and FiloVersion identify the file format.
+const (
+	FiloFormat  = "filogen"
+	FiloVersion = 1
+)
+
+type filoFile struct {
+	Format      string                    `json:"format"`
+	Version     int                       `json:"version"`
+	Title       string                    `json:"title"`
+	BPM         float64                   `json:"bpm"`
+	RowsPerBeat int                       `json:"rowsPerBeat"`
+	BeatsPerBar int                       `json:"beatsPerBar"`
+	Swing       float64                   `json:"swing"`
+	SwingGrid   string                    `json:"swingGrid"`
+	Transpose   int                       `json:"transpose,omitempty"`
+	Channels    []filoChannel             `json:"channels"`
+	Instruments map[string]filoInstrument `json:"instruments"`
+	Master      ChainSpec                 `json:"master"`
+	Order       []string                  `json:"order"`
+	Patterns    map[string]filoPattern    `json:"patterns"`
+}
+
+type filoChannel struct {
+	Name string  `json:"name"`
+	Pan  float64 `json:"pan"`
+}
+
+type filoInstrument struct {
+	Name   string             `json:"name"`
+	Type   string             `json:"type"`
+	Params map[string]float64 `json:"params"`
+	Chain  ChainSpec          `json:"chain"`
+}
+
+type filoPattern struct {
+	Rows []string `json:"rows"`
+}
+
+// FiloError is a .filo parse error. Line and Col are 1-based positions in
+// the file (0 when the problem has no position).
+type FiloError struct {
+	Line, Col int
+	Msg       string
+}
+
+func (e *FiloError) Error() string {
+	if e.Line == 0 {
+		return "filo: " + e.Msg
+	}
+	return fmt.Sprintf("filo: line %d, col %d: %s", e.Line, e.Col, e.Msg)
+}
+
+func hexID(id int) string { return fmt.Sprintf("%02X", id) }
+
+func parseHexID(s string) (int, bool) {
+	if len(s) != 2 {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(s, 16, 8)
+	return int(v), err == nil
+}
+
+func nonNil(c ChainSpec) ChainSpec {
+	if c == nil {
+		return ChainSpec{}
+	}
+	return c
+}
+
+// MarshalFilo encodes a song in the canonical .filo form.
+func MarshalFilo(s *Song) ([]byte, error) {
+	if err := s.Validate(); err != nil {
+		return nil, err
+	}
+	f := filoFile{
+		Format: FiloFormat, Version: FiloVersion, Title: s.Title, BPM: s.BPM,
+		RowsPerBeat: s.RowsPerBeat, BeatsPerBar: s.BeatsPerBar, Swing: s.Swing, SwingGrid: s.SwingGrid.String(), Transpose: s.Transpose,
+		Master:      nonNil(s.Master),
+		Instruments: map[string]filoInstrument{},
+		Patterns:    map[string]filoPattern{},
+	}
+	for _, c := range s.Channels {
+		f.Channels = append(f.Channels, filoChannel{Name: c.Name, Pan: c.Pan})
+	}
+	for _, in := range s.Instruments {
+		params := in.Params
+		if params == nil {
+			params = map[string]float64{}
+		}
+		f.Instruments[hexID(in.ID)] = filoInstrument{Name: in.Name, Type: in.Type, Params: params, Chain: nonNil(in.Chain)}
+	}
+	for _, id := range s.Order {
+		f.Order = append(f.Order, hexID(id))
+	}
+	for _, p := range s.Patterns {
+		widths := NoteWidths(p)
+		fp := filoPattern{Rows: make([]string, 0, p.Rows)}
+		for r, row := range p.Cells {
+			line, err := FormatRow(row, widths)
+			if err != nil {
+				return nil, fmt.Errorf("pattern %s row %d: %w", hexID(p.ID), r, err)
+			}
+			fp.Rows = append(fp.Rows, line)
+		}
+		f.Patterns[hexID(p.ID)] = fp
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(&f); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// UnmarshalFilo decodes and validates a .filo file. Errors carry file line
+// and column where they can be located.
+func UnmarshalFilo(data []byte) (*Song, error) {
+	var f filoFile
+	if err := json.Unmarshal(data, &f); err != nil {
+		var se *json.SyntaxError
+		var te *json.UnmarshalTypeError
+		switch {
+		case errors.As(err, &se):
+			l, c := lineCol(data, int(se.Offset)-1)
+			return nil, &FiloError{Line: l, Col: c, Msg: se.Error()}
+		case errors.As(err, &te):
+			l, c := lineCol(data, int(te.Offset)-1)
+			return nil, &FiloError{Line: l, Col: c, Msg: te.Error()}
+		}
+		return nil, &FiloError{Msg: err.Error()}
+	}
+	if f.Format != FiloFormat {
+		return nil, &FiloError{Msg: fmt.Sprintf("not a filogen song (format %q, want %q)", f.Format, FiloFormat)}
+	}
+	if f.Version != FiloVersion {
+		return nil, &FiloError{Msg: fmt.Sprintf("unsupported version %d (this build reads version %d)", f.Version, FiloVersion)}
+	}
+	grid, ok := ParseSwingGrid(f.SwingGrid)
+	if !ok && f.SwingGrid != "" {
+		return nil, &FiloError{Msg: fmt.Sprintf("swingGrid %q, want \"16th\" or \"8th\"", f.SwingGrid)}
+	}
+	s := &Song{Title: f.Title, BPM: f.BPM, RowsPerBeat: f.RowsPerBeat, BeatsPerBar: f.BeatsPerBar, Swing: f.Swing, SwingGrid: grid,
+		Transpose: f.Transpose, Master: f.Master}
+	if s.RowsPerBeat == 0 {
+		s.RowsPerBeat = DefaultRowsPerBeat
+	}
+	for _, c := range f.Channels {
+		s.Channels = append(s.Channels, ChannelSettings{Name: c.Name, Pan: c.Pan})
+	}
+	ids := make([]string, 0, len(f.Instruments))
+	for k := range f.Instruments {
+		ids = append(ids, k)
+	}
+	sort.Strings(ids)
+	for _, k := range ids {
+		in := f.Instruments[k]
+		id, ok := parseHexID(k)
+		if !ok {
+			return nil, &FiloError{Msg: fmt.Sprintf("instrument ID %q is not two hex digits", k)}
+		}
+		if !slices.Contains(InstrumentTypes(), in.Type) {
+			return nil, &FiloError{Msg: fmt.Sprintf("instrument %s has unknown type %q", k, in.Type)}
+		}
+		known := map[string]bool{}
+		for _, sp := range InstrumentParamSpecs(in.Type) {
+			known[sp.Name] = true
+		}
+		for name := range in.Params {
+			if !known[name] {
+				return nil, &FiloError{Msg: fmt.Sprintf("instrument %s (%s) has unknown parameter %q", k, in.Type, name)}
+			}
+		}
+		s.Instruments = append(s.Instruments, Instrument{ID: id, Name: in.Name, Type: in.Type,
+			Params: normalizeInstrumentParams(in.Type, in.Params), Chain: in.Chain})
+	}
+	for _, k := range f.Order {
+		id, ok := parseHexID(k)
+		if !ok {
+			return nil, &FiloError{Msg: fmt.Sprintf("order entry %q is not two hex digits", k)}
+		}
+		s.Order = append(s.Order, id)
+	}
+	instIDs := map[int]bool{}
+	for _, in := range s.Instruments {
+		instIDs[in.ID] = true
+	}
+	var offsets map[string][]int
+	pids := make([]string, 0, len(f.Patterns))
+	for k := range f.Patterns {
+		pids = append(pids, k)
+	}
+	sort.Strings(pids)
+	for _, k := range pids {
+		id, ok := parseHexID(k)
+		if !ok {
+			return nil, &FiloError{Msg: fmt.Sprintf("pattern ID %q is not two hex digits", k)}
+		}
+		rows := f.Patterns[k].Rows
+		p := &TrackPattern{ID: id, Rows: len(rows), Cells: make([][]Cell, len(rows))}
+		// where reports an error at a column of row r of this pattern.
+		where := func(r, col int, msg string) error {
+			if offsets == nil {
+				offsets = rowOffsets(data)
+			}
+			msg = fmt.Sprintf("pattern %s row %d: %s", k, r, msg)
+			if offs := offsets[k]; r < len(offs) {
+				l, c := lineCol(data, offs[r]+col) // offs is the opening quote; col is 1-based
+				return &FiloError{Line: l, Col: c, Msg: msg}
+			}
+			return &FiloError{Msg: msg}
+		}
+		for r, line := range rows {
+			cells, err := ParseRow(line)
+			if err != nil {
+				var ce *CellError
+				if errors.As(err, &ce) {
+					return nil, where(r, ce.Col, ce.Error())
+				}
+				return nil, where(r, 1, err.Error())
+			}
+			if r == 0 {
+				p.Channels = len(cells)
+			} else if len(cells) != p.Channels {
+				return nil, where(r, 1, fmt.Sprintf("%d channels, first row has %d", len(cells), p.Channels))
+			}
+			for ch, c := range cells {
+				if c.Instr != 0 && !instIDs[int(c.Instr)] {
+					return nil, where(r, 1, fmt.Sprintf("channel %d uses unknown instrument %02X", ch+1, c.Instr))
+				}
+			}
+			p.Cells[r] = cells
+		}
+		s.Patterns = append(s.Patterns, p)
+	}
+	if len(s.Channels) == 0 && len(s.Patterns) > 0 {
+		for i := 0; i < s.Patterns[0].Channels; i++ {
+			s.Channels = append(s.Channels, ChannelSettings{Name: fmt.Sprintf("ch%d", i+1)})
+		}
+	}
+	s.normalize()
+	if err := s.Validate(); err != nil {
+		return nil, &FiloError{Msg: strings.TrimPrefix(err.Error(), "engine: ")}
+	}
+	return s, nil
+}
+
+// ReadFilo reads and decodes a .filo stream.
+func ReadFilo(r io.Reader) (*Song, error) {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	return UnmarshalFilo(data)
+}
+
+// lineCol converts a byte offset to a 1-based line and column.
+func lineCol(data []byte, off int) (line, col int) {
+	off = max(0, min(off, len(data)))
+	line = 1 + bytes.Count(data[:off], []byte{'\n'})
+	col = off - bytes.LastIndexByte(data[:off], 0x0a)
+	return line, col
+}
+
+// rowOffsets finds, for every pattern ID, the byte offset of the opening
+// quote of each string in its "rows" array.
+func rowOffsets(data []byte) map[string][]int {
+	type frame struct {
+		obj       bool
+		key       string
+		idx       int
+		expectKey bool
+	}
+	out := map[string][]int{}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	var st []frame
+	done := func() {
+		if n := len(st); n > 0 {
+			if st[n-1].obj {
+				st[n-1].expectKey = true
+			} else {
+				st[n-1].idx++
+			}
+		}
+	}
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return out
+		}
+		switch t := tok.(type) {
+		case json.Delim:
+			switch t {
+			case '{':
+				st = append(st, frame{obj: true, expectKey: true})
+			case '[':
+				st = append(st, frame{})
+			default:
+				st = st[:len(st)-1]
+				done()
+			}
+		case string:
+			if n := len(st); n > 0 && st[n-1].obj && st[n-1].expectKey {
+				st[n-1].key, st[n-1].expectKey = t, false
+				continue
+			}
+			if len(st) == 4 && st[0].key == "patterns" && st[2].key == "rows" && !st[3].obj {
+				end := int(dec.InputOffset()) - 1 // closing quote
+				i := end - 1
+				for i > 0 && !(data[i] == '"' && backslashes(data, i)%2 == 0) {
+					i--
+				}
+				out[st[1].key] = append(out[st[1].key], i)
+			}
+			done()
+		default:
+			done()
+		}
+	}
+}
+
+func backslashes(data []byte, i int) int {
+	n := 0
+	for i--; i >= 0 && data[i] == '\\'; i-- {
+		n++
+	}
+	return n
+}
