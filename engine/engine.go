@@ -86,6 +86,7 @@ type Engine struct {
 	song       *Song
 	sess       session
 	gridProg   [BarsPerLoop]theory.Chord
+	gridBass   [StepsPerBar]BassStep // chord-following markers, see gridPattern
 	firstChord theory.Chord
 
 	playing   atomic.Bool
@@ -412,7 +413,7 @@ func (e *Engine) Pattern() Pattern {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.gridProg = gridProgression(e.song, e.gridProg)
-	return gridPattern(e.song, e.gridProg)
+	return gridPattern(e.song, e.gridProg, e.gridBass)
 }
 
 // SetPattern writes a grid-view Pattern into the song (see gridview.go).
@@ -430,6 +431,7 @@ func (e *Engine) setPatternLocked(p Pattern) {
 	ns.normalize()
 	e.song = ns
 	e.gridProg = p.Progression
+	e.gridBass = p.Bass
 	e.firstChord = firstChordOf(ns)
 	e.an.nameBuses(ns)
 	e.mu.Unlock()

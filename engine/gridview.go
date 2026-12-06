@@ -93,7 +93,7 @@ func applyGridPattern(s *Song, p Pattern) {
 			drum(r, ChanHat, TypeHat, hatVolume(step))
 		}
 		if bs := p.Bass[step]; bs.On {
-			note := 36 + theory.PitchClass(p.Progression[bar].BassPC()) + bs.Semitone
+			note := 36 + bs.noteOffset(p.Progression[bar])
 			pat.Cells[r][ChanBass] = NoteCell(int16(note), ids[TypeBass])
 		}
 		if cs := p.ChordSteps[step]; cs.On {
@@ -153,7 +153,13 @@ func gridProgression(s *Song, cache [BarsPerLoop]theory.Chord) [BarsPerLoop]theo
 
 // gridPattern reads the grid view of s; prog is the progression to fall
 // back on where the song does not pin a bar's chord down.
-func gridPattern(s *Song, prog [BarsPerLoop]theory.Chord) Pattern {
+//
+// Tracker notes are absolute, so chord-following bass steps (BassStep.Degree)
+// are kept as markers in bass, the steps last written by SetPattern. A marker
+// is kept only while the note on that step still equals what it resolves to
+// against the bar-1 chord; otherwise (the song was edited in the tracker or
+// loaded from a file) the step reads back as a fixed interval.
+func gridPattern(s *Song, prog [BarsPerLoop]theory.Chord, bass [gridSteps]BassStep) Pattern {
 	p := Pattern{Progression: prog, Transpose: s.Transpose}
 	if len(s.Channels) <= ChanChords || len(s.Order) == 0 {
 		return p
@@ -167,6 +173,9 @@ func gridPattern(s *Song, prog [BarsPerLoop]theory.Chord) Pattern {
 		if c := row[ChanBass]; c.Triggers() && !c.HasChord() {
 			base := 36 + theory.PitchClass(prog[0].BassPC())
 			p.Bass[step] = BassStep{On: true, Semitone: int(c.Note) - base}
+			if m := bass[step]; m.On && m.Degree != 0 && 36+m.noteOffset(prog[0]) == int(c.Note) {
+				p.Bass[step] = m
+			}
 		}
 		if c := row[ChanChords]; c.Triggers() {
 			cs := ChordStep{On: true, Length: pat.Rows}
