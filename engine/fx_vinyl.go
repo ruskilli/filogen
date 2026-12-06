@@ -18,6 +18,7 @@ type vinyl struct {
 	base
 	sr             float64
 	noise          Noise
+	seed           uint64
 	crackle, dustL float64
 	dustR          float64
 	rumble         float64
@@ -25,7 +26,7 @@ type vinyl struct {
 
 func init() {
 	RegisterEffect("vinyl", func(sr float64) Effect {
-		v := &vinyl{sr: sr, noise: NewNoise(77)}
+		v := &vinyl{sr: sr, noise: NewNoise(77), seed: 77}
 		v.init("vinyl", Texture,
 			ParamSpec{Name: "crackle", Label: "Crackle", Min: 0, Max: 1, Default: 0.3},
 			ParamSpec{Name: "dust", Label: "Dust", Min: 0, Max: 1, Default: 0.2},
@@ -37,9 +38,12 @@ func init() {
 }
 
 // SetSeed reseeds the noise source.
-func (v *vinyl) SetSeed(seed uint64) { v.noise = NewNoise(seed) }
+func (v *vinyl) SetSeed(seed uint64) { v.seed, v.noise = seed, NewNoise(seed) }
 
-func (v *vinyl) Reset() { v.crackle, v.dustL, v.dustR, v.rumble = 0, 0, 0, 0 }
+func (v *vinyl) Reset() {
+	v.noise = NewNoise(v.seed)
+	v.crackle, v.dustL, v.dustR, v.rumble = 0, 0, 0, 0
+}
 
 func (v *vinyl) Process(buf [][2]float32) {
 	mix := v.v(vinMix)
