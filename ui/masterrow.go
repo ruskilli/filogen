@@ -96,7 +96,7 @@ func (r *masterRow) poll(e *engine.Engine, now time.Time) {
 // bannerStrip is the clip banner alone (hidden until the master clips); the
 // master meter and GR readout live in the master row.
 func (v *visuals) bannerStrip() fyne.CanvasObject {
-	banner := container.NewGridWrap(fyne.NewSize(360, 30), v.banner)
-	v.banner.relayout = banner.Refresh
-	return container.NewHBox(banner)
+	box := container.NewVBox(v.banner)
+	v.banner.relayout = box.Refresh
+	return box
 }

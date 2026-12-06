@@ -280,4 +280,9 @@ func TestFXWindowsScreenshots(t *testing.T) {
 	m, stop := newMasterRow(f.e)
 	defer stop()
 	shot("ui-fx-rows.png", container.NewVBox(f.grid.obj, m.obj), fyne.NewSize(1000, 330))
+	a := fyne.CurrentApp()
+	mw := a.NewWindow("main")
+	content, stopMain := Build(mw, f.e)
+	defer stopMain()
+	shot("ui-main-compact.png", content, fyne.NewSize(1000, 1000))
 }
