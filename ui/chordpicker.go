@@ -35,14 +35,8 @@ type chordBar struct {
 func newChordBar(entry *chordEntry) *chordBar {
 	b := &chordBar{entry: entry, roots: theory.Roots(), groups: theory.QualityGroups()}
 
-	rootOpts := make([]string, len(b.roots))
-	bassOpts := []string{noBassLabel}
-	for i, r := range b.roots {
-		rootOpts[i] = r.Label
-		bassOpts = append(bassOpts, r.Label)
-	}
-	b.root = newSelect(rootOpts, func(string) { b.fromDropdowns() })
-	b.bass = newSelect(bassOpts, func(string) { b.fromDropdowns() })
+	b.root = newSelect(nil, func(string) { b.fromDropdowns() })
+	b.bass = newSelect(nil, func(string) { b.fromDropdowns() })
 	b.quality = newSelect(nil, func(string) { b.fromDropdowns() })
 	for _, s := range []*plainSelect{b.root, b.bass, b.quality} {
 		s.PlaceHolder = "?"
@@ -56,6 +50,9 @@ func newChordBar(entry *chordEntry) *chordBar {
 	})
 	entry.Hide()
 
+	b.relabel()
+	noteNames.onChange(b.relabel)
+
 	prev := entry.OnChanged
 	entry.OnChanged = func(text string) {
 		if prev != nil {
@@ -68,6 +65,30 @@ func newChordBar(entry *chordEntry) *chordBar {
 	top := container.NewBorder(nil, nil, nil, container.NewHBox(b.bass, b.edit), b.root)
 	b.obj = container.NewVBox(top, b.quality, entry)
 	return b
+}
+
+// relabel names the Root and Bass options in the chosen note style, keeping
+// the selection (option index is the pitch class, +1 for Bass).
+func (b *chordBar) relabel() {
+	rootOpts := make([]string, len(b.roots))
+	bassOpts := []string{noBassLabel}
+	for i := range b.roots {
+		name := theory.SpellRoot(i, noteNames.mode)
+		rootOpts[i] = name
+		bassOpts = append(bassOpts, name)
+	}
+	ri, bi := b.root.SelectedIndex(), b.bass.SelectedIndex()
+	b.syncing = true
+	defer func() { b.syncing = false }()
+	b.root.Options, b.bass.Options = rootOpts, bassOpts
+	b.root.Refresh()
+	b.bass.Refresh()
+	if ri >= 0 {
+		b.root.SetSelectedIndex(ri)
+	}
+	if bi >= 0 {
+		b.bass.SetSelectedIndex(bi)
+	}
 }
 
 // rebuildQuality lists every catalog quality plus, when suffix is not one of
@@ -136,7 +157,7 @@ func (b *chordBar) fromDropdowns() {
 	}
 	if i := b.root.SelectedIndex(); i >= 0 {
 		if pc := theory.PitchClass(i); b.rootSp == "" || noteOf(b.rootSp) != pc {
-			b.rootSp = theory.DefaultRootSpelling(pc)
+			b.rootSp = theory.PickSpelling(pc, noteNames.mode)
 		}
 	}
 	if i := b.quality.SelectedIndex(); i >= 0 && i < len(b.qualitySuffixes) {
@@ -146,7 +167,7 @@ func (b *chordBar) fromDropdowns() {
 	case i <= 0:
 		b.bsp = ""
 	case noteOf(b.bsp) != i-1 || b.bsp == "":
-		b.bsp = theory.DefaultRootSpelling(i - 1)
+		b.bsp = theory.PickSpelling(i-1, noteNames.mode)
 	}
 	b.entry.SetText(b.symbol())
 }

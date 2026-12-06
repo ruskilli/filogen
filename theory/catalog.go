@@ -34,20 +34,75 @@ func Roots() []RootName {
 	for pc := range out {
 		r := RootName{PC: pc, Sharp: sharpNames[pc], Flat: flatNames[pc], Label: sharpNames[pc]}
 		if r.Sharp != r.Flat {
-			r.Label = flatSharpLabel(r.Sharp) + "/" + strings.Replace(r.Flat, "b", "♭", 1)
+			r.Label = r.Sharp + "/" + r.Flat
 		}
 		out[pc] = r
 	}
 	return out
 }
 
-// SpellRoot names a pitch class with flats (Db Eb Gb Ab Bb) or sharps
-// (C# D# F# G# A#).
-func SpellRoot(pc int, preferFlats bool) string {
-	if preferFlats {
+// Accidentals selects how black-key note names are written.
+type Accidentals int
+
+// Note-name styles.
+const (
+	// Both writes black keys as "C#/Db"; it is the UI default. A root picked
+	// from the menus then uses the DefaultRootSpelling convention.
+	Both Accidentals = iota
+	Sharps
+	Flats
+)
+
+// String returns the preference value: "both", "sharps" or "flats".
+func (a Accidentals) String() string {
+	switch a {
+	case Sharps:
+		return "sharps"
+	case Flats:
+		return "flats"
+	}
+	return "both"
+}
+
+// ParseAccidentals parses a String value; unknown input gives Both, false.
+func ParseAccidentals(s string) (Accidentals, bool) {
+	switch s {
+	case "both":
+		return Both, true
+	case "sharps":
+		return Sharps, true
+	case "flats":
+		return Flats, true
+	}
+	return Both, false
+}
+
+// SpellRoot names a pitch class for display: "C#" (Sharps), "Db" (Flats) or
+// "C#/Db" (Both). White keys always have a single name.
+func SpellRoot(pc int, a Accidentals) string {
+	pc = PitchClass(pc)
+	switch {
+	case sharpNames[pc] == flatNames[pc]:
+		return sharpNames[pc]
+	case a == Sharps:
+		return sharpNames[pc]
+	case a == Flats:
+		return flatNames[pc]
+	}
+	return sharpNames[pc] + "/" + flatNames[pc]
+}
+
+// PickSpelling is the single spelling stored for a root picked from a menu:
+// sharps for Sharps, flats for Flats, and the DefaultRootSpelling convention
+// (Db Eb F# Ab Bb) for Both.
+func PickSpelling(pc int, a Accidentals) string {
+	switch a {
+	case Sharps:
+		return sharpNames[PitchClass(pc)]
+	case Flats:
 		return flatNames[PitchClass(pc)]
 	}
-	return sharpNames[PitchClass(pc)]
+	return DefaultRootSpelling(pc)
 }
 
 // DefaultRootSpelling uses the common jazz/pop convention: flats for Db Eb Ab

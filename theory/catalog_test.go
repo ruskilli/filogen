@@ -6,7 +6,7 @@ import (
 )
 
 func TestRootsChromatic(t *testing.T) {
-	want := []string{"C", "C♯/D♭", "D", "D♯/E♭", "E", "F", "F♯/G♭", "G", "G♯/A♭", "A", "A♯/B♭", "B"}
+	want := []string{"C", "C#/Db", "D", "D#/Eb", "E", "F", "F#/Gb", "G", "G#/Ab", "A", "A#/Bb", "B"}
 	rs := Roots()
 	for i, r := range rs {
 		if r.PC != i || r.Label != want[i] {
@@ -23,14 +23,44 @@ func TestRootsChromatic(t *testing.T) {
 	}
 }
 
-func TestSpellRoot(t *testing.T) {
-	if SpellRoot(10, true) != "Bb" || SpellRoot(10, false) != "A#" || SpellRoot(-2, true) != "Bb" {
-		t.Error("SpellRoot wrong")
+func TestSpellRootAllModes(t *testing.T) {
+	sharps := []string{"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"}
+	flats := []string{"C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"}
+	for pc := 0; pc < 12; pc++ {
+		both := sharps[pc]
+		if sharps[pc] != flats[pc] {
+			both += "/" + flats[pc]
+		}
+		for a, want := range map[Accidentals]string{Sharps: sharps[pc], Flats: flats[pc], Both: both} {
+			if got := SpellRoot(pc, a); got != want {
+				t.Errorf("SpellRoot(%d, %v) = %q, want %q", pc, a, got, want)
+			}
+		}
 	}
+	if SpellRoot(-2, Flats) != "Bb" {
+		t.Error("negative pitch class not normalised")
+	}
+}
+
+func TestPickSpellingAndAccidentalsRoundTrip(t *testing.T) {
 	for pc, want := range map[int]string{1: "Db", 3: "Eb", 6: "F#", 8: "Ab", 10: "Bb", 0: "C"} {
+		if got := PickSpelling(pc, Both); got != want {
+			t.Errorf("PickSpelling(%d, Both) = %q, want %q", pc, got, want)
+		}
 		if got := DefaultRootSpelling(pc); got != want {
 			t.Errorf("DefaultRootSpelling(%d) = %q, want %q", pc, got, want)
 		}
+	}
+	if PickSpelling(3, Sharps) != "D#" || PickSpelling(3, Flats) != "Eb" || PickSpelling(6, Flats) != "Gb" {
+		t.Error("PickSpelling sharps/flats wrong")
+	}
+	for _, a := range []Accidentals{Both, Sharps, Flats} {
+		if got, ok := ParseAccidentals(a.String()); !ok || got != a {
+			t.Errorf("round trip of %v failed", a)
+		}
+	}
+	if a, ok := ParseAccidentals("junk"); ok || a != Both {
+		t.Error("junk should fall back to Both")
 	}
 }
 
