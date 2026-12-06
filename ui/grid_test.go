@@ -67,7 +67,7 @@ func TestBassMenuSelectionAndClear(t *testing.T) {
 	// an item sets the step.
 	m := bassMenu(theory.MustParseChord("C"), b.cur, b.set)
 	var sixth *fyne.MenuItem
-	for _, it := range m.Items {
+	for _, it := range menuLeaves(m) {
 		if strings.HasPrefix(it.Label, "6 — ") {
 			sixth = it
 		}
@@ -108,7 +108,7 @@ func TestBassGridWritesPattern(t *testing.T) {
 	a := test.NewApp()
 	defer a.Quit()
 	e := engine.New()
-	g := newStepGrid(e)
+	g := newStepGrid(e, func() {})
 	win := test.NewWindow(g.obj)
 	defer win.Close()
 	var pickers []*bassPicker
@@ -140,7 +140,7 @@ func TestBassPickerScreenshot(t *testing.T) {
 		p.Bass[8] = engine.BassStep{On: true, Semitone: -5}
 		p.Bass[12] = engine.BassStep{On: true, Semitone: 12}
 	})
-	g := newStepGrid(e)
+	g := newStepGrid(e, func() {})
 	w := test.NewWindow(g.obj)
 	defer w.Close()
 	w.Resize(fyne.NewSize(1000, 560))
@@ -167,7 +167,7 @@ func TestBassChordToneLabels(t *testing.T) {
 	}
 	m := bassMenu(theory.MustParseChord("Fmaj7"), engine.BassStep{}, func(engine.BassStep) {})
 	found := false
-	for _, it := range m.Items {
+	for _, it := range menuLeaves(m) {
 		if strings.HasPrefix(it.Label, "3rd — ") {
 			found = true
 			if !strings.Contains(it.Label, "A on Fmaj7") {

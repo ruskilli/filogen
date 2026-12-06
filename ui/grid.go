@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image/color"
 	"strconv"
-	"strings"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -29,6 +28,9 @@ type bassInterval struct {
 
 // bassGroups names the picker sections.
 var bassGroups = []string{"Low (octave below)", "Main octave", "High (octave above)", "Chord tones (follow the chord)"}
+
+// bassGroupOrder is the order of the picker's submenus, most used first.
+var bassGroupOrder = []int{3, 1, 0, 2}
 
 // bassChordTones are the chord-following choices. They resolve against the
 // bar's chord, so changing the chord moves the note.
@@ -63,6 +65,9 @@ var bassIntervals = []bassInterval{
 	{"9", 14, "major 9th (2nd, octave up)", 2, 0},
 	{"5↑", 19, "fifth, octave up", 2, 0},
 }
+
+// nameColWidth is the width of the row-name column left of the step cells.
+const nameColWidth = 80
 
 // bassOffLabel is the label of an empty bass step.
 const bassOffLabel = "-"
@@ -124,12 +129,12 @@ const bassHelpText = "Numbers are steps above the chord root: R root, 3 major th
 type bassPicker struct {
 	plainButton
 	cur   engine.BassStep
-	root  func() theory.Chord // the bar chord, for menu hints
+	chord func() theory.Chord // the chord sounding at this step, for menu hints
 	apply func(engine.BassStep)
 }
 
-func newBassPicker(cur engine.BassStep, root func() theory.Chord, apply func(engine.BassStep)) *bassPicker {
-	b := &bassPicker{cur: cur, root: root, apply: apply}
+func newBassPicker(cur engine.BassStep, chord func() theory.Chord, apply func(engine.BassStep)) *bassPicker {
+	b := &bassPicker{cur: cur, chord: chord, apply: apply}
 	b.Text = bassLabel(cur)
 	b.Importance = widget.LowImportance
 	b.OnTapped = b.showMenu
@@ -143,34 +148,44 @@ func (b *bassPicker) set(s engine.BassStep) {
 	b.apply(s)
 }
 
-// bassMenu builds the popup menu; pick is called with the chosen step.
+// bassMenu builds the popup menu: "off" and one submenu per interval group,
+// so the popup stays a handful of rows tall. chord is the chord sounding at
+// the step; pick is called with the chosen step.
 func bassMenu(chord theory.Chord, cur engine.BassStep, pick func(engine.BassStep)) *fyne.Menu {
-	items := []*fyne.MenuItem{fyne.NewMenuItem("-  off (no bass)", func() { pick(engine.BassStep{}) })}
-	items[0].Checked = !cur.On
+	off := fyne.NewMenuItem("-  off (no bass)", func() { pick(engine.BassStep{}) })
+	off.Checked = !cur.On
+	items := []*fyne.MenuItem{off}
 	rootPC := chord.BassPC()
-	last := -1
 	all := append(append([]bassInterval{}, bassChordTones...), bassIntervals...)
-	for _, iv := range all {
-		if iv.Group != last {
-			last = iv.Group
-			items = append(items, fyne.NewMenuItemSeparator())
-			h := fyne.NewMenuItem(bassGroups[iv.Group], nil)
-			h.Disabled = true
-			items = append(items, h)
+	for _, g := range bassGroupOrder {
+		var sub []*fyne.MenuItem
+		hasCur := false
+		for _, iv := range all {
+			if iv.Group != g {
+				continue
+			}
+			iv := iv
+			step := engine.BassStep{On: true, Semitone: iv.Semi, Degree: iv.Degree}
+			var txt string
+			if iv.Degree != 0 {
+				txt = fmt.Sprintf("%s — %s (%s on %s)", iv.Label, iv.Hint,
+					theory.NoteName(chord.Root+chord.DegreeSemitones(iv.Degree)), chord.Symbol)
+			} else {
+				txt = fmt.Sprintf("%s — %s (%s over %s)", iv.Label, iv.Hint,
+					theory.NoteName(rootPC+iv.Semi), theory.NoteName(rootPC))
+			}
+			it := fyne.NewMenuItem(txt, func() { pick(step) })
+			it.Checked = cur.On && cur.Semitone == iv.Semi && cur.Degree == iv.Degree
+			hasCur = hasCur || it.Checked
+			sub = append(sub, it)
 		}
-		iv := iv
-		step := engine.BassStep{On: true, Semitone: iv.Semi, Degree: iv.Degree}
-		var txt string
-		if iv.Degree != 0 {
-			txt = fmt.Sprintf("%s — %s (%s on %s)", iv.Label, iv.Hint,
-				theory.NoteName(chord.Root+chord.DegreeSemitones(iv.Degree)), chord.Symbol)
-		} else {
-			txt = fmt.Sprintf("%s — %s (%s over %s)", iv.Label, iv.Hint,
-				theory.NoteName(rootPC+iv.Semi), theory.NoteName(rootPC))
+		name := bassGroups[g]
+		if hasCur {
+			name = "● " + name
 		}
-		it := fyne.NewMenuItem(txt, func() { pick(step) })
-		it.Checked = cur.On && cur.Semitone == iv.Semi && cur.Degree == iv.Degree
-		items = append(items, it)
+		parent := fyne.NewMenuItem(name, nil)
+		parent.ChildMenu = fyne.NewMenu("", sub...)
+		items = append(items, parent)
 	}
 	return fyne.NewMenu("", items...)
 }
@@ -180,7 +195,7 @@ func (b *bassPicker) showMenu() {
 	if c == nil {
 		return
 	}
-	m := widget.NewPopUpMenu(bassMenu(b.root(), b.cur, b.set), c)
+	m := widget.NewPopUpMenu(bassMenu(b.chord(), b.cur, b.set), c)
 	pos := fyne.CurrentApp().Driver().AbsolutePositionForObject(b)
 	m.ShowAtPosition(pos.Add(fyne.NewPos(0, b.Size().Height)))
 }
@@ -220,69 +235,6 @@ func (b *bassPicker) MinSize() fyne.Size { return fyne.NewSize(30, b.plainButton
 // FocusGained implements fyne.Focusable; see releaseFocus.
 func (b *bassPicker) FocusGained() { releaseFocus(b) }
 
-// chordStepLabels are the chord rhythm choices: "-" is off, a number is the
-// hold length in steps and a "<" prefix anticipates the next bar's chord.
-var chordStepLabels = []string{"-", "1", "2", "3", "4", "6", "8", "12", "16", "<1", "<2", "<4"}
-
-func chordStepLabel(s engine.ChordStep) string {
-	if !s.On {
-		return "-"
-	}
-	if s.Push {
-		return fmt.Sprintf("<%d", s.Length)
-	}
-	return strconv.Itoa(s.Length)
-}
-
-func chordStepFromLabel(l string, old engine.ChordStep) engine.ChordStep {
-	push := strings.HasPrefix(l, "<")
-	n, err := strconv.Atoi(strings.TrimPrefix(l, "<"))
-	if err != nil {
-		return engine.ChordStep{Strum: old.Strum}
-	}
-	return engine.ChordStep{On: true, Length: n, Push: push, Strum: old.Strum}
-}
-
-// cycleButton is a compact button that advances through a fixed list of
-// labels on tap and steps backwards on secondary tap.
-type cycleButton struct {
-	plainButton
-	back func()
-}
-
-func newCycleButton(text string, next, back func()) *cycleButton {
-	b := &cycleButton{back: back}
-	b.Text = text
-	b.Importance = widget.LowImportance
-	b.OnTapped = next
-	b.ExtendBaseWidget(b)
-	return b
-}
-
-// TappedSecondary implements fyne.SecondaryTappable.
-func (b *cycleButton) TappedSecondary(*fyne.PointEvent) { b.back() }
-
-// MinSize keeps the cell narrow so 16 columns fit.
-func (b *cycleButton) MinSize() fyne.Size { return fyne.NewSize(30, b.plainButton.MinSize().Height) }
-
-// cycler wires a cycleButton to a label list; get/set translate the label.
-func cycler(labels []string, current string, apply func(label string)) *cycleButton {
-	idx := 0
-	for i, l := range labels {
-		if l == current {
-			idx = i
-		}
-	}
-	var b *cycleButton
-	step := func(d int) {
-		idx = (idx + d + len(labels)) % len(labels)
-		b.SetText(labels[idx])
-		apply(labels[idx])
-	}
-	b = newCycleButton(labels[idx], func() { step(1) }, func() { step(-1) })
-	return b
-}
-
 // stepGrid is the 16-step editor. Each column has a background that shows
 // the beat grouping and, for the current step, the playhead.
 type stepGrid struct {
@@ -292,7 +244,7 @@ type stepGrid struct {
 	rpb  int
 }
 
-func newStepGrid(e *engine.Engine) *stepGrid {
+func newStepGrid(e *engine.Engine, togglePlay func()) *stepGrid {
 	rpb, _ := e.Meter()
 	g := &stepGrid{last: -1, rpb: rpb}
 	pat := e.Pattern()
@@ -300,7 +252,7 @@ func newStepGrid(e *engine.Engine) *stepGrid {
 	// row puts a fixed-width name column left of the 16 step cells.
 	row := func(name string, cells []fyne.CanvasObject) fyne.CanvasObject {
 		l := widget.NewLabelWithStyle(name, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-		return container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(56, 32), l), nil,
+		return container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(nameColWidth, 32), l), nil,
 			container.NewGridWithColumns(n, cells...))
 	}
 
@@ -337,13 +289,11 @@ func newStepGrid(e *engine.Engine) *stepGrid {
 	for i := 0; i < engine.StepsPerBar; i++ {
 		i := i
 		bassObjs = append(bassObjs, cell(i, newBassPicker(pat.Bass[i],
-			func() theory.Chord { return e.Pattern().Progression[0] },
+			func() theory.Chord { p := e.Pattern(); return p.ChordAt(0, i) },
 			func(s engine.BassStep) {
 				e.UpdatePattern(func(p *engine.Pattern) { p.Bass[i] = s })
 			})))
-		chordObjs = append(chordObjs, cell(i, cycler(chordStepLabels, chordStepLabel(pat.ChordSteps[i]), func(l string) {
-			e.UpdatePattern(func(p *engine.Pattern) { p.ChordSteps[i] = chordStepFromLabel(l, p.ChordSteps[i]) })
-		})))
+		chordObjs = append(chordObjs, cell(i, newChordStepButton(e, i, togglePlay)))
 	}
 	help := newButton("?", nil)
 	help.Importance = widget.LowImportance
@@ -357,8 +307,22 @@ func newStepGrid(e *engine.Engine) *stepGrid {
 		}
 	}
 	bassName := container.NewHBox(widget.NewLabelWithStyle("Bass", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}), help)
-	rows = append(rows, container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(56, 32), bassName), nil,
-		container.NewGridWithColumns(n, bassObjs...)), row("Chord", chordObjs))
+	chordHelp := newButton("?", nil)
+	chordHelp.Importance = widget.LowImportance
+	chordHelp.OnTapped = func() {
+		if c := fyne.CurrentApp().Driver().CanvasForObject(chordHelp); c != nil {
+			l := widget.NewLabel(chordHelpText)
+			l.Wrapping = fyne.TextWrapWord
+			pu := widget.NewPopUp(container.NewGridWrap(fyne.NewSize(360, 190), l), c)
+			pos := fyne.CurrentApp().Driver().AbsolutePositionForObject(chordHelp)
+			pu.ShowAtPosition(pos.Add(fyne.NewPos(0, chordHelp.Size().Height)))
+		}
+	}
+	chordName := container.NewHBox(widget.NewLabelWithStyle("Chord", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}), chordHelp)
+	rows = append(rows, container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(nameColWidth, 32), bassName), nil,
+		container.NewGridWithColumns(n, bassObjs...)),
+		container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(nameColWidth, 32), chordName), nil,
+			container.NewGridWithColumns(n, chordObjs...)))
 
 	g.obj = container.NewVBox(rows...)
 	return g
@@ -390,6 +354,3 @@ func (g *stepGrid) setStep(step int) {
 	}
 	g.last = step
 }
-
-// FocusGained implements fyne.Focusable; see releaseFocus.
-func (b *cycleButton) FocusGained() { releaseFocus(b) }
