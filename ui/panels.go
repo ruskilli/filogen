@@ -112,7 +112,7 @@ func progressionPanel(e *engine.Engine, togglePlay func()) fyne.CanvasObject {
 		}
 		s.SetText(pat.Progression[bar].String())
 		bars = append(bars, container.NewVBox(
-			widget.NewLabelWithStyle(fmt.Sprintf("Bar %d", bar+1), fyne.TextAlignLeading, fyne.TextStyle{Bold: true}), s))
+			widget.NewLabelWithStyle(fmt.Sprintf("Bar %d", bar+1), fyne.TextAlignLeading, fyne.TextStyle{Bold: true}), newChordBar(s).obj))
 	}
 	tr := newControl("Transpose", linearMap(-6, 6), float64(pat.Transpose), "%+.0f", func(v float64) {
 		e.UpdatePattern(func(p *engine.Pattern) { p.Transpose = int(v + 0.5*sign(v)) })

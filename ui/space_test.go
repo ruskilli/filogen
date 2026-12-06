@@ -57,6 +57,7 @@ func TestSpaceTogglesPlayFromChordEntry(t *testing.T) {
 	var entries []*chordEntry
 	collect(win.Content(), &entries)
 	entry := entries[0]
+	entry.Show() // the entry is hidden until the bar's edit button is used
 	before := entry.Text
 	win.Canvas().Focus(entry)
 	if win.Canvas().Focused() != fyne.Focusable(entry) {
