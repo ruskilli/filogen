@@ -6,13 +6,17 @@ name: CI
 on:
   push:
     branches: [main]
-  paths: &go-paths
+  paths: 
     - "**.go"
     - "go.mod"
     - "go.sum"
     - ".github/workflows/ci.yml"
   pull_request:
-    paths: *go-paths
+    paths:
+    - "**.go"
+    - "go.mod"
+    - "go.sum"
+    - ".github/workflows/ci.yml"
   workflow_dispatch:
     inputs:
       race:
