@@ -283,8 +283,8 @@ func mix(bars int, c chains) func() [][2]float32 {
 	}
 }
 
-// lofiMaster is the default master chain: today's lo-fi sound.
-func lofiMaster() chains { return chains{engine.Master: engine.DefaultMasterChain()} }
+// lofiMaster is the "Lo-fi classic" master chain: the original lo-fi sound.
+func lofiMaster() chains { return chains{engine.Master: engine.LofiClassicChain()} }
 
 func fx(typ string, params map[string]float64) engine.EffectSpec {
 	return engine.EffectSpec{Type: typ, Params: params}
@@ -308,10 +308,10 @@ func jobs() []job {
 		fx("saturation", map[string]float64{"drive": 0.6}),
 		fx("vinyl", map[string]float64{"crackle": 0.8, "dust": 0.5, "hiss": 0.8}),
 	}
-	rainWind := append(engine.DefaultMasterChain(),
+	rainWind := append(engine.LofiClassicChain(),
 		fx("rain", map[string]float64{"density": 0.5, "intensity": 0.5, "brightness": 0.5, "mix": 0.5}),
 		fx("wind", map[string]float64{"strength": 0.5, "gustiness": 0.6, "pitch": 500, "mix": 0.5}))
-	streamBg := append(engine.DefaultMasterChain(),
+	streamBg := append(engine.LofiClassicChain(),
 		fx("stream", map[string]float64{"mix": 0.3}))
 	return []job{
 		{"01-kick.wav", oneShot("kick")},

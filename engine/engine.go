@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/binary"
+	"fmt"
 	"math"
 	"sync"
 	"sync/atomic"
@@ -9,7 +10,11 @@ import (
 	"github.com/ruskilli/filogen/theory"
 )
 
-// Params holds all continuous controls.
+// Params is the convenience view of the song-wide controls that the
+// original UI edits. Tempo, Swing and SwingGrid are the Song's BPM, Swing and
+// SwingGrid; Drums, Bass and Chords are the parameters of the first kick,
+// snare, hat, bass and chords instruments; Master and Metronome belong to the
+// session and are not part of the Song.
 type Params struct {
 	Tempo float64 // BPM
 	Swing float64 // 0..1; off-beat position p = 0.5+0.25*Swing of its pair (see StepOffsetSamples)
@@ -64,43 +69,68 @@ func (p *Params) sanitize() {
 
 const chunkFrames = 256
 
-// Engine owns the sequencer, instruments and effect chains. Parameter and pattern
-// setters, Play, Stop and the status getters are safe to call from any
-// goroutine. Read and Render must be called from a single goroutine at a time.
-type Engine struct {
-	mu      sync.Mutex
-	params  Params
-	pattern Pattern
+// session holds the monitor-only settings that are not part of a Song.
+type session struct {
+	Master    float64
+	Metronome MetronomeParams
+}
 
-	playing  atomic.Bool
-	step     atomic.Int32
-	bar      atomic.Int32
-	counting atomic.Bool
+// Engine plays a Song. All methods are safe to call from any goroutine,
+// except Read and Render, which must be called from a single goroutine at a
+// time. The song is held as an immutable snapshot: every edit publishes a new
+// one that the audio goroutine picks up at its next chunk, so edits never
+// glitch or block it.
+type Engine struct {
+	writeMu    sync.Mutex // serialises read-modify-write edits
+	mu         sync.Mutex // guards the fields below, held briefly
+	song       *Song
+	sess       session
+	gridProg   [BarsPerLoop]theory.Chord
+	firstChord theory.Chord
+
+	playing   atomic.Bool
+	counting  atomic.Bool
+	step      atomic.Int32
+	bar       atomic.Int32
+	posOrd    atomic.Int32
+	posPat    atomic.Int32
+	posRow    atomic.Int32
+	lastChord atomic.Pointer[theory.Chord]
+
+	chainMu    sync.Mutex // guards chainSpecs; never taken on the audio goroutine
+	chainSpecs map[int]ChainSpec
+	chainTab   atomic.Pointer[map[int]*Chain] // key 0 = master, else instrument ID
 
 	// audio-goroutine state
-	snapParams  Params
-	snapPattern Pattern
+	snapSong    *Song
+	snapSess    session
+	bound       *Song
+	instByID    map[int]*Instrument
+	slotByID    map[int]int
+	patByID     map[int]*TrackPattern
+	chans       []*channel
+	buses       [][chunkFrames][2]float32
 	running     bool
 	gain        float64
-	seq         sequencer
 	countSeq    sequencer // straight 16th clock used for the count-in bar
 	countSteps  int       // count-in steps already fired
 	click       click
-	drums       *drums
-	bass        bass
-	chords      chords
-	chainMu     sync.Mutex // guards chainSpecs; never taken on the audio goroutine
-	chainSpecs  [numTargets]ChainSpec
-	chains      [numTargets]atomic.Pointer[Chain]
+	clock       rowClock
+	ordIdx, row int
+	bpm         float64 // runtime tempo (Fxx may change it); follows Song.BPM edits
+	boundBPM    float64
+	speed       int
+	jumpOrd     int
+	breakRow    int
+	started     bool
+	beatRow     int // rows fired since Play, for the metronome
+	wraps       int
+	sampleCount int64
+	wrapSample  int64
 	lim         limiter
 	an          analysis // meters and scope taps (analysis.go)
-	bassGate    int
-	chordGate   int
-	voicings    [BarsPerLoop]theory.Voicing
-	voicedFor   [BarsPerLoop]theory.Chord
-	voiced      bool
 	scratch     [chunkFrames][2]float32
-	instBuf     [numTargets][chunkFrames][2]float32 // Master slot doubles as the mix bus
+	mix         [chunkFrames][2]float32
 	gainBuf     [chunkFrames]float64
 	clickBuf    [chunkFrames]float64
 	pend        [BytesPerFrame]byte
@@ -108,99 +138,313 @@ type Engine struct {
 	pendLen     int
 }
 
-// New returns a stopped engine with the default song loaded.
+// New returns a stopped engine with DefaultSong loaded.
 func New() *Engine {
 	e := &Engine{
-		params:  DefaultParams(),
-		pattern: DefaultPattern(),
-		drums:   newDrums(),
-		lim:     newLimiter(),
+		sess: session{Master: DefaultParams().Master, Metronome: DefaultParams().Metronome},
+		lim:  newLimiter(),
 	}
 	e.step.Store(-1)
-	if err := e.SetChain(Master, DefaultMasterChain()); err != nil {
+	e.bar.Store(-1)
+	e.posOrd.Store(-1)
+	e.posPat.Store(-1)
+	e.posRow.Store(-1)
+	e.gridProg = DefaultPattern().Progression
+	if err := e.SetSong(DefaultSong()); err != nil {
 		panic(err)
 	}
 	return e
 }
 
-// Play starts the sequencer from the top of the loop (after one bar of
-// metronome clicks when Metronome.CountIn is set).
+// Play starts the song from the top (after one bar of metronome clicks when
+// Metronome.CountIn is set).
 func (e *Engine) Play() { e.playing.Store(true) }
 
-// Stop halts the sequencer; the output fades to silence within ~0.3 s.
+// Stop halts playback; the output fades to silence within ~0.3 s.
 func (e *Engine) Stop() { e.playing.Store(false) }
 
 // IsPlaying reports whether playback has been requested.
 func (e *Engine) IsPlaying() bool { return e.playing.Load() }
 
 // IsCountingIn reports whether the count-in bar is currently sounding. While
-// it is true CurrentStep is -1 and no pattern step has fired yet.
+// it is true CurrentStep is -1 and no row has fired yet.
 func (e *Engine) IsCountingIn() bool { return e.counting.Load() }
 
-// CurrentStep returns the most recently triggered step (0..15), or -1 when stopped.
+// CurrentStep returns the position of the most recently fired row within its
+// bar (row modulo RowsPerBeat*BeatsPerBar, 0..15 by default), or -1 when stopped.
 func (e *Engine) CurrentStep() int { return int(e.step.Load()) }
 
-// CurrentBar returns the bar (0..3) of the most recently triggered step.
+// CurrentBar returns the bar of the most recently fired row within its pattern.
 func (e *Engine) CurrentBar() int { return int(e.bar.Load()) }
 
-// CurrentChord returns the chord of the bar most recently triggered, or the
-// first chord of the progression while stopped. Instruments and UI that need
-// "the chord now" (an arpeggiator, fills, a lead) should use this.
+// Position returns the playhead: the index in the order list, the ID of the
+// pattern and the row most recently fired. All three are -1 when stopped.
+func (e *Engine) Position() (orderIdx, patternID, row int) {
+	return int(e.posOrd.Load()), int(e.posPat.Load()), int(e.posRow.Load())
+}
+
+// CurrentChord returns the chord most recently played on any chords channel,
+// or, while stopped, the first chord of the song. Instruments and UI that
+// need "the chord now" (an arpeggiator, fills, a lead) should use this.
 func (e *Engine) CurrentChord() theory.Chord {
-	bar := int(e.bar.Load())
-	if e.step.Load() < 0 || bar < 0 || bar >= BarsPerLoop {
-		bar = 0
+	e.mu.Lock()
+	first := e.firstChord
+	e.mu.Unlock()
+	if e.step.Load() < 0 {
+		return first
 	}
+	if c := e.lastChord.Load(); c != nil {
+		return *c
+	}
+	return first
+}
+
+// Meter returns the song's rows per beat and beats per bar, which views use
+// to group rows.
+func (e *Engine) Meter() (rowsPerBeat, beatsPerBar int) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.pattern.Progression[bar]
+	return e.song.RowsPerBeat, e.song.BeatsPerBar
+}
+
+// ---- song ----
+
+// SetSong replaces the song with a validated copy. Values are clamped to
+// their ranges; structural problems (see Song.Validate) return an error and
+// change nothing. Effect chains with unchanged structure are updated in
+// place without resetting effect state. Playback continues from its current
+// position.
+func (e *Engine) SetSong(s *Song) error {
+	e.writeMu.Lock()
+	defer e.writeMu.Unlock()
+	return e.setSongLocked(s)
+}
+
+func (e *Engine) setSongLocked(s *Song) error {
+	c := s.Clone()
+	c.normalize()
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	specs := map[int]ChainSpec{0: c.Master}
+	for _, in := range c.Instruments {
+		specs[in.ID] = in.Chain
+	}
+	norm, err := e.updateChains(specs, true)
+	if err != nil {
+		return err
+	}
+	c.Master = norm[0]
+	for i := range c.Instruments {
+		c.Instruments[i].Chain = norm[c.Instruments[i].ID]
+	}
+	e.mu.Lock()
+	e.publishLocked(c)
+	e.mu.Unlock()
+	return nil
+}
+
+// publishLocked installs a validated snapshot; e.mu must be held.
+func (e *Engine) publishLocked(c *Song) {
+	e.song = c
+	e.firstChord = firstChordOf(c)
+	e.gridProg = gridProgression(c, e.gridProg)
+	e.an.nameBuses(c)
+}
+
+func firstChordOf(s *Song) theory.Chord {
+	for _, id := range s.Order {
+		p := s.Pattern(id)
+		for _, row := range p.Cells {
+			for _, c := range row {
+				if c.HasChord() {
+					return c.Chord
+				}
+			}
+		}
+	}
+	return theory.Chord{}
+}
+
+// Song returns a deep copy of the current song, including live effect chains.
+func (e *Engine) Song() *Song {
+	e.mu.Lock()
+	s := e.song.shallowClone()
+	e.mu.Unlock()
+	e.chainMu.Lock()
+	defer e.chainMu.Unlock()
+	s.Master = e.chainSpecs[0].Clone()
+	for i := range s.Instruments {
+		s.Instruments[i].Chain = e.chainSpecs[s.Instruments[i].ID].Clone()
+	}
+	for i, p := range s.Patterns {
+		s.Patterns[i] = p.Clone()
+	}
+	return s
+}
+
+// UpdateSong applies fn to a copy of the song and installs the result if it
+// is valid. It is the way to edit anything but single cells.
+func (e *Engine) UpdateSong(fn func(*Song)) error {
+	e.writeMu.Lock()
+	defer e.writeMu.Unlock()
+	s := e.Song()
+	fn(s)
+	return e.setSongLocked(s)
+}
+
+// EditCell replaces one cell without disturbing playback. Only the edited
+// pattern is copied.
+func (e *Engine) EditCell(patternID, row, channel int, cell Cell) error {
+	e.writeMu.Lock()
+	defer e.writeMu.Unlock()
+	e.mu.Lock()
+	cur := e.song
+	e.mu.Unlock()
+	pi := -1
+	for i, p := range cur.Patterns {
+		if p.ID == patternID {
+			pi = i
+		}
+	}
+	if pi < 0 {
+		return fmt.Errorf("engine: no pattern %02X", patternID)
+	}
+	p := cur.Patterns[pi]
+	if row < 0 || row >= p.Rows || channel < 0 || channel >= p.Channels {
+		return fmt.Errorf("engine: cell (row %d, channel %d) outside pattern %02X (%d rows, %d channels)", row, channel, patternID, p.Rows, p.Channels)
+	}
+	ids := map[int]bool{}
+	for _, in := range cur.Instruments {
+		ids[in.ID] = true
+	}
+	if cell.Vol > VolMax {
+		cell.Vol = VolMax
+	}
+	if cell.HasChord() {
+		cell.Chord = cell.Chord.Sanitized()
+	}
+	if err := validateCell(cell, ids); err != nil {
+		return fmt.Errorf("engine: %w", err)
+	}
+	np := p.Clone()
+	np.Cells[row][channel] = cell
+	ns := cur.shallowClone()
+	ns.Patterns[pi] = np
+	e.mu.Lock()
+	e.publishLocked(ns)
+	e.mu.Unlock()
+	return nil
+}
+
+// ---- compatibility views: Params and Pattern ----
+
+func paramsOf(s *Song, sess session) Params {
+	p := Params{Tempo: s.BPM, Swing: s.Swing, SwingGrid: s.SwingGrid, Metronome: sess.Metronome, Master: sess.Master}
+	if in := s.firstOfType(TypeKick); in != nil {
+		p.Drums.KickLevel = in.Params["level"]
+	}
+	if in := s.firstOfType(TypeSnare); in != nil {
+		p.Drums.SnareLevel = in.Params["level"]
+	}
+	if in := s.firstOfType(TypeHat); in != nil {
+		p.Drums.HatLevel = in.Params["level"]
+	}
+	if in := s.firstOfType(TypeBass); in != nil {
+		p.Bass = bassParamsOf(in.Params)
+	}
+	if in := s.firstOfType(TypeChords); in != nil {
+		p.Chords = chordParamsOf(in.Params)
+	}
+	return p
+}
+
+func writeParams(s *Song, p Params) {
+	s.BPM, s.Swing, s.SwingGrid = p.Tempo, p.Swing, p.SwingGrid
+	set := func(typ string, m map[string]float64) {
+		if in := s.firstOfType(typ); in != nil {
+			in.Params = normalizeInstrumentParams(typ, m)
+		}
+	}
+	set(TypeKick, map[string]float64{"level": p.Drums.KickLevel})
+	set(TypeSnare, map[string]float64{"level": p.Drums.SnareLevel})
+	set(TypeHat, map[string]float64{"level": p.Drums.HatLevel})
+	set(TypeBass, bassParamMap(p.Bass))
+	set(TypeChords, chordParamMap(p.Chords))
 }
 
 // Params returns a copy of the current parameters.
 func (e *Engine) Params() Params {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.params
+	return paramsOf(e.song, e.sess)
 }
 
 // SetParams replaces all parameters (values are clamped to valid ranges).
 func (e *Engine) SetParams(p Params) {
+	e.writeMu.Lock()
+	defer e.writeMu.Unlock()
+	e.setParamsLocked(p)
+}
+
+func (e *Engine) setParamsLocked(p Params) {
 	p.sanitize()
 	e.mu.Lock()
-	e.params = p
+	ns := e.song.shallowClone()
+	writeParams(ns, p)
+	ns.normalize()
+	e.song = ns
+	e.sess = session{Master: p.Master, Metronome: p.Metronome}
 	e.mu.Unlock()
 }
 
 // UpdateParams applies fn to the parameters atomically.
 func (e *Engine) UpdateParams(fn func(*Params)) {
-	e.mu.Lock()
-	fn(&e.params)
-	e.params.sanitize()
-	e.mu.Unlock()
+	e.writeMu.Lock()
+	defer e.writeMu.Unlock()
+	p := e.Params()
+	fn(&p)
+	e.setParamsLocked(p)
 }
 
-// Pattern returns a copy of the current pattern.
+// Pattern returns the grid view of the song (see gridview.go).
 func (e *Engine) Pattern() Pattern {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.pattern
+	e.gridProg = gridProgression(e.song, e.gridProg)
+	return gridPattern(e.song, e.gridProg)
 }
 
-// SetPattern replaces the pattern.
+// SetPattern writes a grid-view Pattern into the song (see gridview.go).
 func (e *Engine) SetPattern(p Pattern) {
+	e.writeMu.Lock()
+	defer e.writeMu.Unlock()
+	e.setPatternLocked(p)
+}
+
+func (e *Engine) setPatternLocked(p Pattern) {
 	p.sanitize()
 	e.mu.Lock()
-	e.pattern = p
+	ns := e.song.shallowClone()
+	applyGridPattern(ns, p)
+	ns.normalize()
+	e.song = ns
+	e.gridProg = p.Progression
+	e.firstChord = firstChordOf(ns)
+	e.an.nameBuses(ns)
 	e.mu.Unlock()
 }
 
-// UpdatePattern applies fn to the pattern atomically.
+// UpdatePattern applies fn to the grid view atomically.
 func (e *Engine) UpdatePattern(fn func(*Pattern)) {
-	e.mu.Lock()
-	fn(&e.pattern)
-	e.pattern.sanitize()
-	e.mu.Unlock()
+	e.writeMu.Lock()
+	defer e.writeMu.Unlock()
+	p := e.Pattern()
+	fn(&p)
+	e.setPatternLocked(p)
 }
+
+// ---- audio ----
 
 // Read implements io.Reader, producing interleaved little-endian float32
 // stereo frames. It never returns an error and always fills p.
@@ -244,33 +488,65 @@ func (e *Engine) Render(frames int) [][2]float32 {
 	return out
 }
 
-// RenderBars renders a fresh copy of the current song for the given number
-// of bars (from the top of the loop) on a private engine, so it is safe to
-// call while the live engine is playing. A short fade-out avoids a click.
-//
-// The metronome (including its count-in) is always forced off here: it is a
+// offlineCopy returns a private engine holding this engine's song and
+// effects, with the metronome (including its count-in) forced off: it is a
 // monitoring aid and must never end up in WAV exports or offline renders.
-// Use RenderMetronomeBars to audition the click itself.
-func (e *Engine) RenderBars(bars int) [][2]float32 {
+func (e *Engine) offlineCopy() *Engine {
 	c := New()
-	p := e.Params()
-	p.Metronome = MetronomeParams{Level: p.Metronome.Level}
-	c.SetParams(p)
-	c.SetPattern(e.Pattern())
-	for t := Master; t < numTargets; t++ {
-		if err := c.SetChain(t, e.Chain(t)); err != nil {
-			panic(err) // the spec was built from live effects
-		}
+	if err := c.SetSong(e.Song()); err != nil {
+		panic(err) // the live song was validated
 	}
-	c.Play()
-	frames := int(float64(bars*StepsPerBar) * 60 / c.params.Tempo / 4 * SampleRate)
-	out := c.Render(frames)
-	fade := min(frames, SampleRate/20)
+	e.mu.Lock()
+	sess := e.sess
+	e.mu.Unlock()
+	sess.Metronome = MetronomeParams{Level: sess.Metronome.Level}
+	c.sess = sess
+	return c
+}
+
+func fadeTail(out [][2]float32) {
+	fade := min(len(out), SampleRate/20)
 	for i := 0; i < fade; i++ {
 		g := float32(fade-i) / float32(fade)
-		out[frames-fade+i][0] *= g
-		out[frames-fade+i][1] *= g
+		out[len(out)-fade+i][0] *= g
+		out[len(out)-fade+i][1] *= g
 	}
+}
+
+// RenderBars renders a fresh copy of the current song for the given number
+// of bars (4 beats each, from the top of the song) on a private engine, so
+// it is safe to call while the live engine is playing. A short fade-out
+// avoids a click. The metronome is never included; use RenderMetronomeBars
+// to audition the click itself.
+func (e *Engine) RenderBars(bars int) [][2]float32 {
+	c := e.offlineCopy()
+	c.Play()
+	frames := int(float64(bars*StepsPerBar) * 60 / c.Params().Tempo / 4 * SampleRate)
+	out := c.Render(frames)
+	fadeTail(out)
+	return out
+}
+
+// maxRenderSongFrames caps RenderSong at one hour.
+const maxRenderSongFrames = 3600 * SampleRate
+
+// RenderSong renders the song from the top through its order list the given
+// number of times (loops >= 1), ending exactly at the loop point, with the
+// same isolation as RenderBars. Tempo changes made by Fxx are honoured.
+func (e *Engine) RenderSong(loops int) [][2]float32 {
+	c := e.offlineCopy()
+	c.Play()
+	var out [][2]float32
+	for len(out) < maxRenderSongFrames {
+		out = append(out, c.Render(chunkFrames)...)
+		if c.wraps >= loops {
+			break
+		}
+	}
+	if c.wraps >= loops {
+		out = out[:min(int(c.wrapSample), len(out))]
+	}
+	fadeTail(out)
 	return out
 }
 
@@ -283,95 +559,97 @@ func (e *Engine) RenderMetronomeBars(bars int) [][2]float32 {
 	p := e.Params()
 	p.Metronome.On, p.Metronome.CountIn = true, true
 	c.SetParams(p)
-	_ = c.SetChain(Master, nil)
 	c.SetPattern(Pattern{})
 	c.Play()
-	return c.Render((bars + 1) * int(float64(StepsPerBar)*60/c.params.Tempo/4*SampleRate))
+	return c.Render((bars + 1) * int(float64(StepsPerBar)*60/p.Tempo/4*SampleRate))
 }
 
 func (e *Engine) renderChunk(out [][2]float32) {
 	e.mu.Lock()
-	e.snapParams = e.params
-	e.snapPattern = e.pattern
+	e.snapSong = e.song
+	e.snapSess = e.sess
 	e.mu.Unlock()
-	p := &e.snapParams
-	if !e.voiced || e.snapPattern.Progression != e.voicedFor {
-		e.voicedFor = e.snapPattern.Progression
-		theory.VoiceLoop(e.voicings[:], e.voicedFor[:])
-		e.voiced = true
+	s, sess := e.snapSong, &e.snapSess
+	if s != e.bound {
+		e.rebind(s)
 	}
 
 	want := e.playing.Load()
 	if want && !e.running {
-		e.seq.reset()
+		e.startPlayback()
 		e.countSeq.reset()
 		e.countSteps = 0
-		e.counting.Store(p.Metronome.CountIn)
+		e.counting.Store(sess.Metronome.CountIn)
 		e.running = true
 	} else if !want && e.running {
-		e.chords.releaseAll()
-		e.bass.noteOff()
-		e.bassGate = 0
-		e.chordGate = 0
+		e.stopPlayback()
 		e.running = false
 		e.counting.Store(false)
 		e.step.Store(-1)
+		e.bar.Store(-1)
+		e.posOrd.Store(-1)
+		e.posPat.Store(-1)
+		e.posRow.Store(-1)
 	}
-
-	e.bass.setParams(p.Bass)
-	e.chords.setParams(p.Chords)
 
 	const up = 1.0 / (0.005 * SampleRate)
 	const down = 1.0 / (0.3 * SampleRate)
 	n := len(out)
+	for slot := range s.Instruments {
+		clear(e.buses[slot][:n])
+	}
 	active := false
 	for i := 0; i < n; i++ {
 		if e.running {
 			if e.counting.Load() {
-				if _, ok := e.countSeq.tick(p.Tempo, 0, Swing16); ok {
-					if e.countSteps == StepsPerBar {
+				if _, ok := e.countSeq.tick(e.bpm, 0, Swing16); ok {
+					if e.countSteps == 4*s.BeatsPerBar {
 						e.counting.Store(false)
 					} else {
 						if e.countSteps%4 == 0 {
-							e.click.trigger(e.countSteps == 0, p.Metronome.Level)
+							e.click.trigger(e.countSteps == 0, sess.Metronome.Level)
 						}
 						e.countSteps++
 					}
 				}
 			}
 			if !e.counting.Load() {
-				if idx, ok := e.seq.tick(p.Tempo, p.Swing, p.SwingGrid); ok {
-					e.fire(idx)
+				if e.clock.rowDue() {
+					e.fireRow()
 				}
+				for e.clock.tickDue() {
+					t := e.clock.tickNo
+					e.clock.tickFired()
+					e.runTick(t)
+				}
+				e.clock.advance()
 			}
 			e.gain = math.Min(1, e.gain+up)
 		} else {
 			e.gain = math.Max(0, e.gain-down)
 		}
+		e.sampleCount++
 		// The click bypasses master level and effects: monitor only.
 		e.clickBuf[i] = e.click.next()
 		e.gainBuf[i] = e.gain
 		if e.gain == 0 {
-			e.instBuf[Drums][i], e.instBuf[Bass][i], e.instBuf[Chords][i] = [2]float32{}, [2]float32{}, [2]float32{}
 			continue
 		}
 		active = true
-		if e.bassGate > 0 {
-			if e.bassGate--; e.bassGate == 0 {
-				e.bass.noteOff()
+		for _, ch := range e.chans {
+			ch.stepPan()
+			for _, v := range ch.voices {
+				l, r := v.next()
+				if v.isMono() {
+					l, r = l*ch.mgl, r*ch.mgr
+				} else {
+					l, r = l*ch.sgl, r*ch.sgr
+				}
+				b := &e.buses[v.slot][i]
+				b[0] += float32(l)
+				b[1] += float32(r)
 			}
 		}
-		if e.chordGate > 0 {
-			if e.chordGate--; e.chordGate == 0 {
-				e.chords.releaseAll()
-			}
-		}
-		dl, dr := e.drums.next(p.Drums)
-		bv := e.bass.next()
-		cl, cr := e.chords.next()
-		e.instBuf[Drums][i] = [2]float32{float32(dl), float32(dr)}
-		e.instBuf[Bass][i] = [2]float32{float32(bv), float32(bv)}
-		e.instBuf[Chords][i] = [2]float32{float32(cl), float32(cr)}
 	}
 	if !active {
 		for i := range out {
@@ -382,82 +660,40 @@ func (e *Engine) renderChunk(out [][2]float32) {
 		return
 	}
 	// Each instrument runs through its own chain, the sum through the master chain.
-	mixBus := e.instBuf[Master][:n]
-	master := float32(p.Master)
-	for i := 0; i < n; i++ {
+	tab := e.chainTab.Load()
+	mixBus := e.mix[:n]
+	for i := range mixBus {
 		mixBus[i] = [2]float32{}
 	}
-	for t := Drums; t < numTargets; t++ {
-		buf := e.instBuf[t][:n]
-		if c := e.chains[t].Load(); c != nil {
-			c.Process(buf)
+	for slot := range s.Instruments {
+		buf := e.buses[slot][:n]
+		if tab != nil {
+			if c := (*tab)[s.Instruments[slot].ID]; c != nil {
+				c.Process(buf)
+			}
 		}
-		e.an.observeBus(int(t)-1, buf) // analysis hook: bus tap after its chain
+		e.an.observeBus(slot, buf) // analysis hook: bus tap after its chain (first MaxBuses instruments)
 		for i := range buf {
 			mixBus[i][0] += buf[i][0]
 			mixBus[i][1] += buf[i][1]
 		}
 	}
+	master := float32(sess.Master)
 	for i := range mixBus {
 		g := master * float32(e.gainBuf[i])
 		mixBus[i][0] *= g
 		mixBus[i][1] *= g
 	}
-	if c := e.chains[Master].Load(); c != nil {
-		c.Process(mixBus)
+	if tab != nil {
+		if c := (*tab)[0]; c != nil {
+			c.Process(mixBus)
+		}
 	}
-	e.an.observePre(mixBus) // analysis hook: pre-limiter master tap
+	e.an.observePre(mixBus) // analysis hook: pre-limiter master tap, after the master chain
 	for i := range mixBus {
 		l, r := e.lim.process(float64(mixBus[i][0]), float64(mixBus[i][1]))
 		c := e.clickBuf[i]
 		out[i] = [2]float32{float32(l + c), float32(r + c)}
 	}
 	e.an.observePost(out, e.lim.takeReduction()) // analysis hook: post-limiter tap + scope ring
-}
-
-// fire triggers everything scheduled on the given step index (0..63).
-func (e *Engine) fire(idx int) {
-	pat := &e.snapPattern
-	step, bar := idx%StepsPerBar, idx/StepsPerBar
-	e.step.Store(int32(step))
-	e.bar.Store(int32(bar))
-	chord := &pat.Progression[bar]
-	if m := e.snapParams.Metronome; m.On && step%4 == 0 {
-		e.click.trigger(step == 0, m.Level)
-	}
-
-	if cs := pat.ChordSteps[step]; cs.On {
-		voicing := bar
-		if cs.Push {
-			voicing = (bar + 1) % BarsPerLoop
-		}
-		e.chords.releaseAll()
-		e.chords.trigger(&e.voicings[voicing], pat.Transpose, cs.Strum)
-		e.chordGate = int(float64(cs.Length) * 60 / e.snapParams.Tempo / 4 * SampleRate)
-	}
-	if pat.Kick[step] {
-		e.drums.kick.trigger(1)
-	}
-	if pat.Snare[step] {
-		e.drums.snare.trigger(1)
-	}
-	if pat.Hat[step] {
-		vel := 0.4
-		switch {
-		case step%4 == 0:
-			vel = 1
-		case step%2 == 0:
-			vel = 0.65
-		}
-		e.drums.hat.trigger(vel)
-	}
-	if bs := pat.Bass[step]; bs.On {
-		pc := theory.PitchClass(chord.BassPC() + pat.Transpose)
-		e.bass.noteOn(36+pc+bs.Semitone, 1)
-		gate := 1
-		for j := step + 1; j < StepsPerBar && j-step < 4 && !pat.Bass[j].On; j++ {
-			gate++
-		}
-		e.bassGate = int(float64(gate) * 60 / e.snapParams.Tempo / 4 * SampleRate * 0.92)
-	}
 }

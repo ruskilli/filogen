@@ -304,7 +304,7 @@ func TestParamUpdateKeepsChainAndState(t *testing.T) {
 	}
 	e.Play()
 	e.Render(4096)
-	before := e.chains[Master].Load()
+	before := (*e.chainTab.Load())[0]
 	tp := before.Effect(0).(*tape)
 	phase := tp.wowPh
 	if err := e.UpdateEffectParam(Master, 0, "wow", 0.9); err != nil {
@@ -315,7 +315,7 @@ func TestParamUpdateKeepsChainAndState(t *testing.T) {
 	if err := e.SetChain(Master, spec); err != nil {
 		t.Fatal(err)
 	}
-	if e.chains[Master].Load() != before {
+	if (*e.chainTab.Load())[0] != before {
 		t.Fatal("param-only updates must not rebuild the chain")
 	}
 	if tp.wowPh != phase || tp.Get("wow") != 0.9 || before.Effect(1).Get("crackle") != 0.8 {
@@ -331,7 +331,7 @@ func TestParamUpdateKeepsChainAndState(t *testing.T) {
 	if err := e.SetChain(Master, ChainSpec{{Type: "vinyl"}, {Type: "tape"}}); err != nil {
 		t.Fatal(err)
 	}
-	if e.chains[Master].Load() == before {
+	if (*e.chainTab.Load())[0] == before {
 		t.Fatal("structure change should rebuild")
 	}
 }
@@ -357,19 +357,5 @@ func TestInstrumentChainAppliesOnlyToItsInstrument(t *testing.T) {
 	e.Play()
 	if peak, _, _ := stats(e.Render(SampleRate)); peak < 1e-3 {
 		t.Fatal("texture on an instrument chain should sound even with no notes")
-	}
-}
-
-func TestDefaultMasterChainMatchesOriginalLoudness(t *testing.T) {
-	e := New()
-	out := e.RenderBars(4)
-	peak, rms, finite := stats(out)
-	if !finite {
-		t.Fatal("non-finite")
-	}
-	pdb, rdb := 20*math.Log10(peak), 20*math.Log10(rms)
-	// pre-refactor default song: peak -0.2 dB, RMS about -14.3 dB
-	if math.Abs(pdb+0.2) > 1.0 || math.Abs(rdb+14.3) > 1.0 {
-		t.Fatalf("default song peak %.2f dB, rms %.2f dB", pdb, rdb)
 	}
 }

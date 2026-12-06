@@ -29,7 +29,7 @@ func BuiltinChainPresets() []ChainPreset {
 		return EffectSpec{Type: typ, Params: m}
 	}
 	return []ChainPreset{
-		{Name: "Lo-fi classic", Description: "Wobbly tape, bit crush, dark tone, soft saturation and vinyl noise.", Chain: DefaultMasterChain()},
+		{Name: "Lo-fi classic", Description: "Wobbly tape, bit crush, dark tone, soft saturation and vinyl noise.", Chain: LofiClassicChain()},
 		{Name: "Old radio", Description: "Narrow telephone band, 8-bit grit and crackle.", Chain: ChainSpec{
 			p("telephone", "low", 400.0, "high", 3000.0, "drive", 0.4),
 			p("crush", "bits", 8.0),

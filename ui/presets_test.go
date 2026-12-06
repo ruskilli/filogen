@@ -52,6 +52,9 @@ func TestPresetApplyAndClear(t *testing.T) {
 	a := test.NewApp()
 	defer a.Quit()
 	e := engine.New()
+	if err := e.SetChain(engine.Master, engine.LofiClassicChain()); err != nil { // the default chain is empty, which skips the confirmation
+		t.Fatal(err)
+	}
 	ed := newChainEditor(e, engine.Master)
 	sel, _, clear := findPresetBar(t, ed)
 

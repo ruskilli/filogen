@@ -45,19 +45,26 @@ func swingFraction(swing float64) float64 { return 0.5 + 0.25*swing }
 // Swing8: within a beat, x = (step%4)/4 maps to x/0.5*p for x < 0.5 and to
 // p + (x-0.5)/0.5*(1-p) otherwise; offset = (beat + warped x) * beat length.
 func StepOffsetSamples(bpm float64, step int, swing float64, grid SwingGrid) float64 {
+	return RowOffsetSamples(bpm, 4, step, swing, grid)
+}
+
+// RowOffsetSamples generalises StepOffsetSamples to rowsPerBeat rows per beat:
+// Swing16 swings consecutive row pairs (2k, 2k+1); Swing8 warps each beat so
+// its middle row lands at fraction p. Beats always land exactly on the grid.
+func RowOffsetSamples(bpm float64, rowsPerBeat, row int, swing float64, grid SwingGrid) float64 {
 	p := swingFraction(swing)
-	sixteenth := 60 / bpm / 4 * SampleRate
+	u := 60 / bpm / float64(rowsPerBeat) * SampleRate
 	if grid == Swing8 {
-		beat, k := step/4, step%4
-		x := float64(k) / 4
+		beat, k := row/rowsPerBeat, row%rowsPerBeat
+		x := float64(k) / float64(rowsPerBeat)
 		w := x / 0.5 * p
 		if x >= 0.5 {
 			w = p + (x-0.5)/0.5*(1-p)
 		}
-		return (float64(beat) + w) * 4 * sixteenth
+		return (float64(beat) + w) * float64(rowsPerBeat) * u
 	}
-	pair, k := step/2, step%2
-	return (float64(pair) + float64(k)*p) * 2 * sixteenth
+	pair, k := row/2, row%2
+	return (float64(pair) + float64(k)*p) * 2 * u
 }
 
 // StepDurationSamples returns the length in samples from the start of step
@@ -85,4 +92,50 @@ func (s *sequencer) tick(bpm, swing float64, grid SwingGrid) (int, bool) {
 	}
 	s.untilNext--
 	return idx, fired
+}
+
+// rowClock fires the rows of the song and the ticks inside each row.
+type rowClock struct {
+	untilRow  float64 // samples until the next row fires
+	untilTick float64 // samples until the next tick of the current row
+	tickLen   float64
+	ticksLeft int // ticks of the current row still to fire (after tick 0)
+	tickNo    int // index of the next tick (1..speed-1)
+}
+
+func (c *rowClock) reset() { *c = rowClock{} }
+
+// rowDuration returns the length in samples of row of a pattern with rows rows.
+func rowDuration(bpm float64, rowsPerBeat, row, rows int, swing float64, grid SwingGrid) float64 {
+	start := RowOffsetSamples(bpm, rowsPerBeat, row, swing, grid)
+	if row+1 >= rows {
+		return float64(rows)*60/bpm/float64(rowsPerBeat)*SampleRate - start
+	}
+	return RowOffsetSamples(bpm, rowsPerBeat, row+1, swing, grid) - start
+}
+
+// rowDue advances the clock by one sample and reports whether a row fires now.
+func (c *rowClock) rowDue() bool { return c.untilRow <= 0 }
+
+// startRow records that a row of the given duration has fired.
+func (c *rowClock) startRow(dur float64, speed int) {
+	c.untilRow += dur
+	c.tickLen = dur / float64(speed)
+	c.untilTick = c.tickLen
+	c.ticksLeft = speed - 1
+	c.tickNo = 1
+}
+
+// tickDue reports whether a further tick of the current row fires now.
+func (c *rowClock) tickDue() bool { return c.ticksLeft > 0 && c.untilTick <= 0 }
+
+func (c *rowClock) tickFired() {
+	c.ticksLeft--
+	c.tickNo++
+	c.untilTick += c.tickLen
+}
+
+func (c *rowClock) advance() {
+	c.untilRow--
+	c.untilTick--
 }

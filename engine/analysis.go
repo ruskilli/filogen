@@ -13,8 +13,8 @@ import (
 // UI reads through Meters and Scope. Hooks in renderChunk are marked
 // "analysis hook".
 
-// MaxBuses is the number of bus taps. Bus i is ChainTarget(i+1) today
-// (Drums, Bass, Chords); a tracker model can map channels onto the indices.
+// MaxBuses is the number of bus taps. Bus i is the bus of the song's
+// instrument i; instruments beyond MaxBuses are not metered.
 const MaxBuses = 16
 
 // ScopeFrames is the size of the waveform ring (power of two).
@@ -220,7 +220,10 @@ type MeterSnapshot struct {
 	ClipPeakDB float64
 }
 
-// SetBusName names bus i for the meters ("" restores the default).
+// SetBusName names bus i for the meters ("" hides the bus). Bus i meters the
+// instrument at index i of the song (the first MaxBuses); the engine names
+// the buses after the instruments whenever the song changes, so call this
+// only to override that.
 func (e *Engine) SetBusName(i int, name string) {
 	if i < 0 || i >= MaxBuses {
 		return
@@ -230,15 +233,22 @@ func (e *Engine) SetBusName(i int, name string) {
 	e.an.mu.Unlock()
 }
 
-// busName: explicit name, else the ChainTarget with that bus index, else "".
-func (a *analysis) busName(i int) string {
-	if a.busNames[i] != "" {
-		return a.busNames[i]
+// busName returns the name of bus i, "" for an unused bus.
+func (a *analysis) busName(i int) string { return a.busNames[i] }
+
+// nameBuses names bus i after instrument i of s and clears the rest.
+func (a *analysis) nameBuses(s *Song) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for i := range a.busNames {
+		a.busNames[i] = ""
+		if i < len(s.Instruments) {
+			a.busNames[i] = s.Instruments[i].Name
+			if a.busNames[i] == "" {
+				a.busNames[i] = s.Instruments[i].Type
+			}
+		}
 	}
-	if t := ChainTarget(i + 1); t.valid() {
-		return t.String()
-	}
-	return ""
 }
 
 func toDB(v float64) float64 {

@@ -546,6 +546,9 @@ func TestEngineChainEditErrorsChangeNothing(t *testing.T) {
 
 func TestUpdateEffectParamClampsAndBypassIsLive(t *testing.T) {
 	e := New()
+	if err := e.SetChain(Master, LofiClassicChain()); err != nil {
+		t.Fatal(err)
+	}
 	if err := e.UpdateEffectParam(Master, 0, "wow", math.Inf(1)); err != nil {
 		t.Fatal(err)
 	}
@@ -555,7 +558,7 @@ func TestUpdateEffectParamClampsAndBypassIsLive(t *testing.T) {
 	if err := e.SetEffectBypass(Master, 2, true); err != nil {
 		t.Fatal(err)
 	}
-	if !e.Chain(Master)[2].Bypass || !e.chains[Master].Load().slots[2].bypass.Load() {
+	if !e.Chain(Master)[2].Bypass || !(*e.chainTab.Load())[0].slots[2].bypass.Load() {
 		t.Fatal("bypass not applied to the live chain and the spec")
 	}
 }

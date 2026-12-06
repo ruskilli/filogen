@@ -109,10 +109,12 @@ type stepGrid struct {
 	obj  fyne.CanvasObject
 	cols [engine.StepsPerBar]*canvas.Rectangle
 	last int
+	rpb  int
 }
 
 func newStepGrid(e *engine.Engine) *stepGrid {
-	g := &stepGrid{last: -1}
+	rpb, _ := e.Meter()
+	g := &stepGrid{last: -1, rpb: rpb}
 	pat := e.Pattern()
 	n := engine.StepsPerBar
 	// row puts a fixed-width name column left of the 16 step cells.
@@ -126,7 +128,7 @@ func newStepGrid(e *engine.Engine) *stepGrid {
 		return container.NewStack(g.cols[i], o)
 	}
 	for i := range g.cols {
-		g.cols[i] = canvas.NewRectangle(idleColor(i))
+		g.cols[i] = canvas.NewRectangle(idleColor(i, rpb))
 	}
 
 	var head []fyne.CanvasObject
@@ -167,9 +169,10 @@ func newStepGrid(e *engine.Engine) *stepGrid {
 	return g
 }
 
-// idleColor alternates the background per beat so groups of four steps stand out.
-func idleColor(step int) color.Color {
-	if (step/4)%2 == 0 {
+// idleColor alternates the background per beat (RowsPerBeat steps, 3 for
+// triplets) so beat groups stand out.
+func idleColor(step, rowsPerBeat int) color.Color {
+	if (step/rowsPerBeat)%2 == 0 {
 		return color.NRGBA{R: 255, G: 255, B: 255, A: 18}
 	}
 	return color.NRGBA{R: 255, G: 255, B: 255, A: 4}
@@ -183,7 +186,7 @@ func (g *stepGrid) setStep(step int) {
 		return
 	}
 	if g.last >= 0 {
-		g.cols[g.last].FillColor = idleColor(g.last)
+		g.cols[g.last].FillColor = idleColor(g.last, g.rpb)
 		g.cols[g.last].Refresh()
 	}
 	if step >= 0 {

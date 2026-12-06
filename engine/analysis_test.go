@@ -47,7 +47,7 @@ func TestBusMeterFullScaleSine(t *testing.T) {
 	e := New()
 	e.an.observeBus(0, anaSine(256, 1))
 	m := e.Meters()
-	if len(m.Buses) != 3 || m.Buses[0].Name != "drums" || m.Buses[2].Name != "chords" {
+	if len(m.Buses) != 5 || m.Buses[0].Name != "kick" || m.Buses[4].Name != "keys" {
 		t.Fatalf("buses = %+v", m.Buses)
 	}
 	d := m.Buses[0]
@@ -63,7 +63,8 @@ func TestBusMeterFullScaleSine(t *testing.T) {
 func overdrivenEngine(gain float64) *Engine {
 	e := New()
 	// Installed directly: a registered test effect would show up in the UI lists.
-	e.chains[Master].Store(&Chain{slots: []chainSlot{{eff: newTestGain(gain)}}})
+	tab := map[int]*Chain{0: {slots: []chainSlot{{eff: newTestGain(gain)}}}}
+	e.chainTab.Store(&tab)
 	e.UpdateParams(func(p *Params) { p.Master = 1 })
 	return e
 }
@@ -105,7 +106,7 @@ func TestCleanSignalDoesNotLatch(t *testing.T) {
 		t.Fatal("default song should not clip")
 	}
 	m := e.Meters()
-	if m.MasterPre.L.RMSDB <= SilenceDB || len(m.Buses) != 3 {
+	if m.MasterPre.L.RMSDB <= SilenceDB || len(m.Buses) != 5 {
 		t.Fatalf("no levels measured: %+v", m.MasterPre)
 	}
 }

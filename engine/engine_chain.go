@@ -2,10 +2,12 @@ package engine
 
 import (
 	"fmt"
-	"math"
 )
 
-// ChainTarget selects which signal an effect chain processes.
+// ChainTarget selects which signal an effect chain processes. It is the
+// convenience API of the original UI: Master is the song's master chain and
+// each instrument target stands for every instrument of that kind (Drums is
+// kick, snare and hat). Use SetInstrumentChain to address one instrument.
 type ChainTarget int
 
 const (
@@ -34,102 +36,226 @@ func (t ChainTarget) String() string {
 // ChainTargets lists every target in UI order.
 func ChainTargets() []ChainTarget { return []ChainTarget{Master, Drums, Bass, Chords} }
 
-// DefaultMasterChain reproduces the lo-fi sound of the original fixed chain:
-// wow/flutter, bit crush, tone low-pass, tanh saturation, vinyl crackle and hiss.
-func DefaultMasterChain() ChainSpec {
-	return ChainSpec{
-		{Type: "tape", Params: map[string]float64{"wow": 0.35, "flutter": 0.12, "saturation": 0, "tone": 1, "hiss": 0, "mix": 1}},
-		{Type: "crush", Params: map[string]float64{"bits": 13.8, "downsample": 3.8, "mix": 1}},
-		{Type: "tone", Params: map[string]float64{"cutoff": 600 * math.Pow(20000.0/600, 0.55), "highpass": 20, "mix": 1}},
-		{Type: "saturation", Params: map[string]float64{"drive": 0.25, "mix": 1}},
-		{Type: "vinyl", Params: map[string]float64{"crackle": 0.3, "dust": 0, "hiss": 0.3, "rumble": 0, "mix": 1}},
-	}
-}
-
 func (t ChainTarget) valid() bool { return t >= 0 && t < numTargets }
 
-// SetChain replaces the effect chain of a target. Unknown effect types return
-// an error and change nothing. When spec has the same effect types in the
-// same order as the current chain, only parameters and bypass flags are
-// applied to the live effects (no rebuild, no state reset); otherwise a new
-// chain is built here, off the audio goroutine, and swapped in atomically.
-func (e *Engine) SetChain(t ChainTarget, spec ChainSpec) error {
-	if !t.valid() {
-		return fmt.Errorf("engine: invalid chain target %d", int(t))
+func (t ChainTarget) types() []string {
+	switch t {
+	case Drums:
+		return []string{TypeKick, TypeSnare, TypeHat}
+	case Bass:
+		return []string{TypeBass}
+	case Chords:
+		return []string{TypeChords}
 	}
-	e.chainMu.Lock()
-	defer e.chainMu.Unlock()
-	if cur := e.chains[t].Load(); cur != nil && cur.Len() == len(spec) && spec.sameStructure(e.chainSpecs[t]) {
-		norm := make(ChainSpec, len(spec))
-		for i, es := range spec {
-			eff := cur.Effect(i)
-			for _, ps := range eff.Params() {
-				v, ok := es.Params[ps.Name]
-				if !ok {
-					v = ps.Default
-				}
-				eff.Set(ps.Name, v)
-			}
-			cur.SetBypass(i, es.Bypass)
-			norm[i] = EffectSpec{Type: es.Type, Bypass: es.Bypass, Params: effectParams(eff)}
-		}
-		e.chainSpecs[t] = norm
-		return nil
-	}
-	c, norm, err := BuildChain(spec, uint64(t)+1)
-	if err != nil {
-		return err
-	}
-	e.chainSpecs[t] = norm
-	e.chains[t].Store(c)
 	return nil
 }
 
-// Chain returns a copy of the current chain spec of a target.
-func (e *Engine) Chain(t ChainTarget) ChainSpec {
+// keys returns the chain keys of a target: 0 for the master chain, otherwise
+// the IDs of the instruments the target covers.
+func (e *Engine) keys(t ChainTarget) ([]int, error) {
 	if !t.valid() {
+		return nil, fmt.Errorf("engine: invalid chain target %d", int(t))
+	}
+	if t == Master {
+		return []int{0}, nil
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var ids []int
+	for _, in := range e.song.Instruments {
+		for _, typ := range t.types() {
+			if in.Type == typ {
+				ids = append(ids, in.ID)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil, fmt.Errorf("engine: the song has no %s instrument", t)
+	}
+	return ids, nil
+}
+
+// updateChains applies chain specs by key (0 = master, else instrument ID)
+// and returns the normalized specs. When replaceAll is set, keys without an
+// entry lose their chain. A key whose effect types and order are unchanged
+// is updated in place (parameters and bypass only, no state reset);
+// otherwise a new chain is built here, off the audio goroutine, and swapped
+// in atomically. Nothing changes when any spec is invalid.
+func (e *Engine) updateChains(specs map[int]ChainSpec, replaceAll bool) (map[int]ChainSpec, error) {
+	e.chainMu.Lock()
+	defer e.chainMu.Unlock()
+	var old map[int]*Chain
+	if p := e.chainTab.Load(); p != nil {
+		old = *p
+	}
+	built := map[int]*Chain{}
+	norm := map[int]ChainSpec{}
+	for key, spec := range specs {
+		if len(spec) == 0 {
+			continue
+		}
+		if cur := old[key]; cur != nil && cur.Len() == len(spec) && spec.sameStructure(e.chainSpecs[key]) {
+			continue
+		}
+		c, n, err := BuildChain(spec, uint64(key)+1)
+		if err != nil {
+			return nil, err
+		}
+		built[key], norm[key] = c, n
+	}
+	tab := map[int]*Chain{}
+	newSpecs := map[int]ChainSpec{}
+	if !replaceAll {
+		for k, c := range old {
+			tab[k] = c
+		}
+		for k, s := range e.chainSpecs {
+			newSpecs[k] = s
+		}
+	}
+	for key, spec := range specs {
+		switch {
+		case len(spec) == 0:
+			delete(tab, key)
+			delete(newSpecs, key)
+		case built[key] != nil:
+			tab[key], newSpecs[key] = built[key], norm[key]
+		default:
+			cur := old[key]
+			n := make(ChainSpec, len(spec))
+			for i, es := range spec {
+				eff := cur.Effect(i)
+				for _, ps := range eff.Params() {
+					v, ok := es.Params[ps.Name]
+					if !ok {
+						v = ps.Default // omitted params return to their defaults
+					}
+					eff.Set(ps.Name, v)
+				}
+				cur.SetBypass(i, es.Bypass)
+				n[i] = EffectSpec{Type: es.Type, Bypass: es.Bypass, Params: effectParams(eff)}
+			}
+			tab[key], newSpecs[key] = cur, n
+			norm[key] = n
+		}
+	}
+	e.chainSpecs = newSpecs
+	e.chainTab.Store(&tab)
+	out := map[int]ChainSpec{}
+	for k := range specs {
+		out[k] = newSpecs[k].Clone()
+	}
+	return out, nil
+}
+
+// SetChain replaces the effect chain of a target (for the instrument targets
+// every instrument of that kind gets its own copy). Unknown effect types
+// return an error and change nothing; see updateChains for in-place updates.
+func (e *Engine) SetChain(t ChainTarget, spec ChainSpec) error {
+	e.writeMu.Lock()
+	defer e.writeMu.Unlock()
+	keys, err := e.keys(t)
+	if err != nil {
+		return err
+	}
+	specs := map[int]ChainSpec{}
+	for _, k := range keys {
+		specs[k] = spec
+	}
+	_, err = e.updateChains(specs, false)
+	return err
+}
+
+// Chain returns a copy of the current chain spec of a target (of its first
+// instrument for the instrument targets).
+func (e *Engine) Chain(t ChainTarget) ChainSpec {
+	keys, err := e.keys(t)
+	if err != nil {
 		return nil
 	}
 	e.chainMu.Lock()
 	defer e.chainMu.Unlock()
-	return e.chainSpecs[t].Clone()
+	return e.chainSpecs[keys[0]].Clone()
+}
+
+// SetInstrumentChain replaces the effect chain of one instrument.
+func (e *Engine) SetInstrumentChain(id int, spec ChainSpec) error {
+	e.writeMu.Lock()
+	defer e.writeMu.Unlock()
+	e.mu.Lock()
+	known := e.song.Instrument(id) != nil
+	e.mu.Unlock()
+	if !known {
+		return fmt.Errorf("engine: no instrument %02X", id)
+	}
+	_, err := e.updateChains(map[int]ChainSpec{id: spec}, false)
+	return err
+}
+
+// InstrumentChain returns a copy of one instrument's chain spec.
+func (e *Engine) InstrumentChain(id int) ChainSpec {
+	e.chainMu.Lock()
+	defer e.chainMu.Unlock()
+	return e.chainSpecs[id].Clone()
 }
 
 // UpdateEffectParam sets one parameter of the effect in a slot on the live
 // chain without rebuilding it or resetting any effect state. The value is
 // clamped to the parameter's range.
 func (e *Engine) UpdateEffectParam(t ChainTarget, slot int, name string, v float64) error {
-	e.chainMu.Lock()
-	defer e.chainMu.Unlock()
-	eff, err := e.liveEffect(t, slot)
+	keys, err := e.keys(t)
 	if err != nil {
 		return err
 	}
-	if _, ok := e.chainSpecs[t][slot].Params[name]; !ok {
-		return fmt.Errorf("engine: effect %q has no parameter %q", eff.Type(), name)
+	e.chainMu.Lock()
+	defer e.chainMu.Unlock()
+	var first error
+	for _, k := range keys {
+		eff, err := e.liveEffect(k, t, slot)
+		if err == nil {
+			if _, ok := e.chainSpecs[k][slot].Params[name]; !ok {
+				err = fmt.Errorf("engine: effect %q has no parameter %q", eff.Type(), name)
+			}
+		}
+		if err != nil {
+			if first == nil {
+				first = err
+			}
+			continue
+		}
+		eff.Set(name, v)
+		e.chainSpecs[k][slot].Params[name] = eff.Get(name)
 	}
-	eff.Set(name, v)
-	e.chainSpecs[t][slot].Params[name] = eff.Get(name)
-	return nil
+	return first
 }
 
 // SetEffectBypass turns the bypass of one chain slot on or off.
 func (e *Engine) SetEffectBypass(t ChainTarget, slot int, bypass bool) error {
-	e.chainMu.Lock()
-	defer e.chainMu.Unlock()
-	if _, err := e.liveEffect(t, slot); err != nil {
+	keys, err := e.keys(t)
+	if err != nil {
 		return err
 	}
-	e.chains[t].Load().SetBypass(slot, bypass)
-	e.chainSpecs[t][slot].Bypass = bypass
-	return nil
+	e.chainMu.Lock()
+	defer e.chainMu.Unlock()
+	var first error
+	for _, k := range keys {
+		if _, err := e.liveEffect(k, t, slot); err != nil {
+			if first == nil {
+				first = err
+			}
+			continue
+		}
+		(*e.chainTab.Load())[k].SetBypass(slot, bypass)
+		e.chainSpecs[k][slot].Bypass = bypass
+	}
+	return first
 }
 
-func (e *Engine) liveEffect(t ChainTarget, slot int) (Effect, error) {
-	if !t.valid() {
-		return nil, fmt.Errorf("engine: invalid chain target %d", int(t))
+func (e *Engine) liveEffect(key int, t ChainTarget, slot int) (Effect, error) {
+	var c *Chain
+	if p := e.chainTab.Load(); p != nil {
+		c = (*p)[key]
 	}
-	c := e.chains[t].Load()
 	if c == nil || slot < 0 || slot >= c.Len() {
 		return nil, fmt.Errorf("engine: %s chain has no slot %d", t, slot)
 	}
