@@ -214,6 +214,8 @@ type ChannelSettings struct {
 	Name string
 	// Pan is -1 (hard left) .. 0 (centre) .. +1 (hard right).
 	Pan float64
+	// Volume is the channel fader gain; 0 means unity (see Gain).
+	Volume float64
 }
 
 // Instrument is a sound definition. Voices are instantiated per channel;
@@ -358,6 +360,9 @@ func (s *Song) normalize() {
 	}
 	for i := range s.Channels {
 		s.Channels[i].Pan = clamp(s.Channels[i].Pan, -1, 1)
+		if s.Channels[i].Volume != 0 {
+			s.Channels[i].Volume = s.Channels[i].Gain()
+		}
 	}
 	for i := range s.Instruments {
 		in := &s.Instruments[i]
