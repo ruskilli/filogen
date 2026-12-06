@@ -49,7 +49,9 @@ dock) if the icon does not show up at once. The icon (a cassette) is drawn by
   The window title must stay `filogen`.
 * **Tray.** A tray icon offers Play/Stop, Show filogen and Quit. On GNOME it needs
   the AppIndicator/StatusNotifier extension
-  (`sudo apt install gnome-shell-extension-appindicator`, then enable it).
+  (`sudo apt install gnome-shell-extension-appindicator`, or on Ubuntu enable
+  "Ubuntu AppIndicators" in the Extensions app, then log out and in).
+  If no tray host is running, filogen just skips the tray icon.
   Closing the window quits the app; it does not hide to the tray, because on
   desktops without a tray the hidden window could not be brought back.
 * `fyne package -os linux` also works (see `FyneApp.toml`).

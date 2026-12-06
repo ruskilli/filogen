@@ -45,3 +45,24 @@ func TestTogglePlayUsesSpaceHandler(t *testing.T) {
 		t.Fatalf("space handler called %d times", n)
 	}
 }
+
+func TestTrayWanted(t *testing.T) {
+	yes := func() bool { return true }
+	no := func() bool { return false }
+	for _, c := range []struct {
+		goos string
+		fn   func() bool
+		want bool
+	}{
+		{"linux", yes, true},
+		{"linux", no, false},
+		{"freebsd", no, false},
+		{"openbsd", yes, true},
+		{"windows", no, true},
+		{"darwin", no, true},
+	} {
+		if got := trayWanted(c.goos, c.fn); got != c.want {
+			t.Errorf("trayWanted(%q) = %v, want %v", c.goos, got, c.want)
+		}
+	}
+}
