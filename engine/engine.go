@@ -93,6 +93,7 @@ type Engine struct {
 	chainSpecs  [numTargets]ChainSpec
 	chains      [numTargets]atomic.Pointer[Chain]
 	lim         limiter
+	an          analysis // meters and scope taps (analysis.go)
 	bassGate    int
 	chordGate   int
 	voicings    [BarsPerLoop]theory.Voicing
@@ -377,6 +378,7 @@ func (e *Engine) renderChunk(out [][2]float32) {
 			c := float32(e.clickBuf[i])
 			out[i] = [2]float32{c, c}
 		}
+		e.an.observeIdle(out) // analysis hook
 		return
 	}
 	// Each instrument runs through its own chain, the sum through the master chain.
@@ -390,6 +392,7 @@ func (e *Engine) renderChunk(out [][2]float32) {
 		if c := e.chains[t].Load(); c != nil {
 			c.Process(buf)
 		}
+		e.an.observeBus(int(t)-1, buf) // analysis hook: bus tap after its chain
 		for i := range buf {
 			mixBus[i][0] += buf[i][0]
 			mixBus[i][1] += buf[i][1]
@@ -403,11 +406,13 @@ func (e *Engine) renderChunk(out [][2]float32) {
 	if c := e.chains[Master].Load(); c != nil {
 		c.Process(mixBus)
 	}
+	e.an.observePre(mixBus) // analysis hook: pre-limiter master tap
 	for i := range mixBus {
 		l, r := e.lim.process(float64(mixBus[i][0]), float64(mixBus[i][1]))
 		c := e.clickBuf[i]
 		out[i] = [2]float32{float32(l + c), float32(r + c)}
 	}
+	e.an.observePost(out, e.lim.takeReduction()) // analysis hook: post-limiter tap + scope ring
 }
 
 // fire triggers everything scheduled on the given step index (0..63).
