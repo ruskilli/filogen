@@ -7,10 +7,24 @@ import "github.com/ruskilli/filogen/theory"
 func ChordPresets() []string { return theory.CommonChordSymbols() }
 
 // BassStep is one step of the bass track. Semitone is an offset from the
-// current chord root.
+// current chord's bass note (the root, or the slash bass).
+//
+// Degree is optional. When it is 3, 5 or 7 the step follows the chord: it
+// plays the bar chord's own third, fifth or seventh (theory.Chord.
+// DegreeSemitones, measured from the chord root) plus Semitone, which then
+// only shifts the octave (-12, 0 or 12). Degree 0 is a plain fixed interval.
 type BassStep struct {
 	On       bool
 	Semitone int
+	Degree   int
+}
+
+// noteOffset returns the note of s above 36 for the bar chord c.
+func (s BassStep) noteOffset(c theory.Chord) int {
+	if s.Degree != 0 {
+		return theory.PitchClass(c.Root) + c.DegreeSemitones(s.Degree) + s.Semitone
+	}
+	return theory.PitchClass(c.BassPC()) + s.Semitone
 }
 
 // ChordStep is one step of the chord rhythm. A trigger plays the bar's chord
@@ -63,7 +77,11 @@ func DefaultPattern() Pattern {
 func (p *Pattern) sanitize() {
 	p.Transpose = int(clamp(float64(p.Transpose), -12, 12))
 	for i := range p.Bass {
-		p.Bass[i].Semitone = int(clamp(float64(p.Bass[i].Semitone), -12, 24))
+		b := &p.Bass[i]
+		b.Semitone = int(clamp(float64(b.Semitone), -12, 24))
+		if b.Degree != 3 && b.Degree != 5 && b.Degree != 7 {
+			b.Degree = 0
+		}
 	}
 	for i := range p.Progression {
 		p.Progression[i] = p.Progression[i].Sanitized()
