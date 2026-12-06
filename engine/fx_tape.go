@@ -54,11 +54,12 @@ type tape struct {
 	driftCount         int
 	lp                 [2]SVF
 	noise              Noise
+	seed               uint64
 }
 
 func init() {
 	RegisterEffect("tape", func(sr float64) Effect {
-		t := &tape{sr: sr, noise: NewNoise(0x7a9e)}
+		t := &tape{sr: sr, noise: NewNoise(0x7a9e), seed: 0x7a9e}
 		t.init("tape", Processor,
 			ParamSpec{Name: "wow", Label: "Wow", Min: 0, Max: 1, Default: 0.3},
 			ParamSpec{Name: "flutter", Label: "Flutter", Min: 0, Max: 1, Default: 0.3},
@@ -71,9 +72,10 @@ func init() {
 }
 
 // SetSeed reseeds the hiss and drift noise.
-func (t *tape) SetSeed(seed uint64) { t.noise = NewNoise(seed) }
+func (t *tape) SetSeed(seed uint64) { t.seed, t.noise = seed, NewNoise(seed) }
 
 func (t *tape) Reset() {
+	t.noise = NewNoise(t.seed)
 	t.delay = [2]delayLine{}
 	t.wowPh, t.flutPh, t.drift, t.driftTarget, t.driftCount = 0, 0, 0, 0, 0
 	t.lp[0].Reset()

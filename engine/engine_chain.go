@@ -63,8 +63,12 @@ func (e *Engine) SetChain(t ChainTarget, spec ChainSpec) error {
 		norm := make(ChainSpec, len(spec))
 		for i, es := range spec {
 			eff := cur.Effect(i)
-			for name, v := range es.Params {
-				eff.Set(name, v)
+			for _, ps := range eff.Params() {
+				v, ok := es.Params[ps.Name]
+				if !ok {
+					v = ps.Default
+				}
+				eff.Set(ps.Name, v)
 			}
 			cur.SetBypass(i, es.Bypass)
 			norm[i] = EffectSpec{Type: es.Type, Bypass: es.Bypass, Params: effectParams(eff)}
