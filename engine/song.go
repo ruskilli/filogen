@@ -227,6 +227,8 @@ type Instrument struct {
 	Type   string
 	Params map[string]float64
 	Chain  ChainSpec
+	// ChainBypass switches the whole chain off (see Chain.SetOff).
+	ChainBypass bool
 }
 
 // Clone returns a deep copy.
@@ -265,6 +267,8 @@ type Song struct {
 	Patterns    []*TrackPattern
 	Order       []int // pattern IDs, looped
 	Master      ChainSpec
+	// MasterBypass switches the whole master chain off.
+	MasterBypass bool
 
 	// grid holds the hints the grid view keeps next to the tracker data
 	// (see gridview.go). Copied by value with the song.

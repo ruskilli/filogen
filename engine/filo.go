@@ -76,6 +76,8 @@ type filoFile struct {
 	Channels    []filoChannel             `json:"channels"`
 	Instruments map[string]filoInstrument `json:"instruments"`
 	Master      ChainSpec                 `json:"master"`
+	// MasterBypass is optional: true when the whole master chain is off.
+	MasterBypass bool `json:"master_bypass,omitempty"`
 	Order       []string                  `json:"order"`
 	Patterns    map[string]filoPattern    `json:"patterns"`
 	Grid        *filoGrid                 `json:"grid,omitempty"`
@@ -104,6 +106,8 @@ type filoInstrument struct {
 	Type   string             `json:"type"`
 	Params map[string]float64 `json:"params"`
 	Chain  ChainSpec          `json:"chain"`
+	// Bypass is optional: true when the whole chain is switched off.
+	Bypass bool `json:"bypass,omitempty"`
 }
 
 type filoPattern struct {
@@ -149,7 +153,7 @@ func MarshalFilo(s *Song) ([]byte, error) {
 	f := filoFile{
 		Format: FiloFormat, Version: FiloVersion, Title: s.Title, BPM: s.BPM,
 		RowsPerBeat: s.RowsPerBeat, BeatsPerBar: s.BeatsPerBar, Swing: s.Swing, SwingGrid: s.SwingGrid.String(), Transpose: s.Transpose,
-		Master:      nonNil(s.Master),
+		Master:      nonNil(s.Master), MasterBypass: s.MasterBypass,
 		Instruments: map[string]filoInstrument{},
 		Patterns:    map[string]filoPattern{},
 	}
@@ -161,7 +165,7 @@ func MarshalFilo(s *Song) ([]byte, error) {
 		if params == nil {
 			params = map[string]float64{}
 		}
-		f.Instruments[hexID(in.ID)] = filoInstrument{Name: in.Name, Type: in.Type, Params: params, Chain: nonNil(in.Chain)}
+		f.Instruments[hexID(in.ID)] = filoInstrument{Name: in.Name, Type: in.Type, Params: params, Chain: nonNil(in.Chain), Bypass: in.ChainBypass}
 	}
 	for _, id := range s.Order {
 		f.Order = append(f.Order, hexID(id))
@@ -228,7 +232,7 @@ func UnmarshalFilo(data []byte) (*Song, error) {
 		return nil, &FiloError{Msg: fmt.Sprintf("swingGrid %q, want \"16th\" or \"8th\"", f.SwingGrid)}
 	}
 	s := &Song{Title: f.Title, BPM: f.BPM, RowsPerBeat: f.RowsPerBeat, BeatsPerBar: f.BeatsPerBar, Swing: f.Swing, SwingGrid: grid,
-		Transpose: f.Transpose, Master: f.Master}
+		Transpose: f.Transpose, Master: f.Master, MasterBypass: f.MasterBypass}
 	if s.RowsPerBeat == 0 {
 		s.RowsPerBeat = DefaultRowsPerBeat
 	}
@@ -264,7 +268,7 @@ func UnmarshalFilo(data []byte) (*Song, error) {
 		}
 		typ, params := canonicalInstrument(in.Type, in.Params)
 		s.Instruments = append(s.Instruments, Instrument{ID: id, Name: in.Name, Type: typ,
-			Params: normalizeInstrumentParams(typ, params), Chain: in.Chain})
+			Params: normalizeInstrumentParams(typ, params), Chain: in.Chain, ChainBypass: in.Bypass})
 	}
 	for _, k := range f.Order {
 		id, ok := parseHexID(k)
