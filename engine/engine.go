@@ -129,6 +129,9 @@ type Engine struct {
 	sampleCount int64
 	wrapSample  int64
 	lim         limiter
+	fade        fadeState // master fade, see fade.go
+	fadeBuf     [chunkFrames]float32
+	ringOut     bool     // offline tail: keep the output open after the transport stopped
 	an          analysis // meters and scope taps (analysis.go)
 	scratch     [chunkFrames][2]float32
 	mix         [chunkFrames][2]float32
@@ -145,6 +148,7 @@ func New() *Engine {
 		sess: session{Master: DefaultParams().Master, Metronome: DefaultParams().Metronome},
 		lim:  newLimiter(),
 	}
+	e.fade.init()
 	e.step.Store(-1)
 	e.bar.Store(-1)
 	e.posOrd.Store(-1)
@@ -159,10 +163,16 @@ func New() *Engine {
 
 // Play starts the song from the top (after one bar of metronome clicks when
 // Metronome.CountIn is set).
-func (e *Engine) Play() { e.playing.Store(true) }
+func (e *Engine) Play() {
+	e.cancelFade(fadeReqRestore)
+	e.playing.Store(true)
+}
 
 // Stop halts playback; the output fades to silence within ~0.3 s.
-func (e *Engine) Stop() { e.playing.Store(false) }
+func (e *Engine) Stop() {
+	e.cancelFade(fadeReqHold)
+	e.playing.Store(false)
+}
 
 // IsPlaying reports whether playback has been requested.
 func (e *Engine) IsPlaying() bool { return e.playing.Load() }
@@ -578,6 +588,7 @@ func (e *Engine) renderChunk(out [][2]float32) {
 		e.rebind(s)
 	}
 
+	e.fade.poll(e.running)
 	want := e.playing.Load()
 	if want && !e.running {
 		e.startPlayback()
@@ -636,8 +647,13 @@ func (e *Engine) renderChunk(out [][2]float32) {
 				e.clock.advance()
 			}
 			e.gain = math.Min(1, e.gain+up)
-		} else {
+		} else if !e.ringOut {
 			e.gain = math.Max(0, e.gain-down)
+		}
+		fg, done := e.fade.next()
+		e.fadeBuf[i] = float32(fg)
+		if done != 0 {
+			e.fadeFinished(done)
 		}
 		e.sampleCount++
 		// The click bypasses master level and effects: monitor only.
@@ -664,6 +680,7 @@ func (e *Engine) renderChunk(out [][2]float32) {
 			}
 		}
 	}
+	e.fade.pos.Store(math.Float64bits(e.fade.p))
 	if !active {
 		for i := range out {
 			c := float32(e.clickBuf[i])
@@ -706,7 +723,9 @@ func (e *Engine) renderChunk(out [][2]float32) {
 	for i := range mixBus {
 		l, r := e.lim.process(float64(mixBus[i][0]), float64(mixBus[i][1]))
 		c := e.clickBuf[i]
-		out[i] = [2]float32{float32(l + c), float32(r + c)}
+		// The master fade comes after the limiter; the click is never faded.
+		fg := float64(e.fadeBuf[i])
+		out[i] = [2]float32{float32(l*fg + c), float32(r*fg + c)}
 	}
 	e.an.observePost(out, e.lim.takeReduction()) // analysis hook: post-limiter tap + scope ring
 }
