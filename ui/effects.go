@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"fyne.io/fyne/v2"
@@ -97,18 +98,88 @@ func (c *chainEditor) slot(i int, es engine.EffectSpec) fyne.CanvasObject {
 	remove := newButton("Remove", func() { c.remove(i) })
 	header := container.NewHBox(title, bypass, up, down, remove)
 
-	var ctrls []control
+	rows := container.NewVBox()
+	byName := map[string]fyne.CanvasObject{}
+	source := 0 // current autowah source, drives which params are shown
+	applyVisibility := func() {
+		for name, row := range byName {
+			if paramVisible(es.Type, name, source) {
+				row.Show()
+			} else {
+				row.Hide()
+			}
+		}
+		rows.Refresh()
+	}
 	for _, ps := range eff.Params() {
 		ps := ps
-		m := linearMap(ps.Min, ps.Max)
-		if ps.Log {
-			m = logMap(ps.Min, ps.Max)
+		var row fyne.CanvasObject
+		if len(ps.Choices) > 0 {
+			idx := choiceIndex(ps, es.Params)
+			if ps.Name == "source" {
+				source = idx
+			}
+			row = newChoiceRow(ps, idx, func(n int) {
+				_ = c.e.UpdateEffectParam(c.target, i, ps.Name, float64(n))
+				if ps.Name == "source" {
+					source = n
+					applyVisibility()
+				}
+			})
+		} else {
+			m := linearMap(ps.Min, ps.Max)
+			if ps.Log {
+				m = logMap(ps.Min, ps.Max)
+			}
+			row = newControl(ps.Label, m, es.Params[ps.Name], paramFormat(ps), func(v float64) {
+				_ = c.e.UpdateEffectParam(c.target, i, ps.Name, v)
+			}).obj
 		}
-		ctrls = append(ctrls, newControl(ps.Label, m, es.Params[ps.Name], paramFormat(ps), func(v float64) {
-			_ = c.e.UpdateEffectParam(c.target, i, ps.Name, v)
-		}))
+		byName[ps.Name] = row
+		rows.Add(row)
 	}
-	return container.NewVBox(header, column(ctrls...), widget.NewSeparator())
+	applyVisibility()
+	return container.NewVBox(header, rows, widget.NewSeparator())
+}
+
+// choiceIndex is the selected index of an enum param: the stored value, or
+// the default, rounded and clamped to the choices.
+func choiceIndex(ps engine.ParamSpec, params map[string]float64) int {
+	v, ok := params[ps.Name]
+	if !ok {
+		v = ps.Default
+	}
+	i := int(math.Floor(v + 0.5))
+	return max(0, min(len(ps.Choices)-1, i))
+}
+
+// newChoiceRow is a labelled select laid out like a slider row (label column,
+// control, empty value column) so the rows line up.
+func newChoiceRow(ps engine.ParamSpec, idx int, onChange func(int)) fyne.CanvasObject {
+	sel := newSelect(ps.Choices, nil)
+	sel.SetSelectedIndex(idx)
+	sel.OnChanged = func(string) { onChange(sel.SelectedIndex()) }
+	lbl := container.NewGridWrap(fyne.NewSize(66, 36), widget.NewLabel(ps.Label))
+	pad := container.NewGridWrap(fyne.NewSize(66, 36), widget.NewLabel(""))
+	return container.NewBorder(nil, nil, lbl, pad, sel)
+}
+
+// paramVisible hides autowah params that do not apply to the current source:
+// pedal is Manual only, rate LFO only; sensitivity, attack, release and
+// direction Envelope only. Everything else is always shown.
+func paramVisible(typ, name string, source int) bool {
+	if typ != "autowah" {
+		return true
+	}
+	switch name {
+	case "pedal":
+		return source == 2
+	case "rate":
+		return source == 1
+	case "sensitivity", "attack", "release", "direction":
+		return source == 0
+	}
+	return true
 }
 
 func paramFormat(p engine.ParamSpec) string {
