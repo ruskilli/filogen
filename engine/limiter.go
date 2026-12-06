@@ -10,6 +10,15 @@ var limiterRelease = 1 - math.Exp(-1/(0.1*SampleRate))
 // followed by a hard clip guard. It also zeroes NaN and Inf.
 type limiter struct {
 	gain float64
+	// reduction is the largest 1-gain since takeReduction (analysis tap).
+	reduction float64
+}
+
+// takeReduction returns and clears the largest gain reduction (0..1) applied.
+func (m *limiter) takeReduction() float64 {
+	r := m.reduction
+	m.reduction = 0
+	return r
 }
 
 func newLimiter() limiter { return limiter{gain: 1} }
@@ -30,6 +39,9 @@ func (m *limiter) process(l, r float64) (float64, float64) {
 		m.gain = target
 	} else {
 		m.gain += (target - m.gain) * limiterRelease
+	}
+	if r := 1 - m.gain; r > m.reduction {
+		m.reduction = r
 	}
 	l = clamp(l*m.gain, -limiterCeil, limiterCeil)
 	r = clamp(r*m.gain, -limiterCeil, limiterCeil)
