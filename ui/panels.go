@@ -13,7 +13,7 @@ import (
 
 func bassPanel(e *engine.Engine) fyne.CanvasObject {
 	p := e.Params().Bass
-	wf := widget.NewSelect([]string{"Sine", "Saw", "Square", "Triangle"}, func(n string) {
+	wf := newSelect([]string{"Sine", "Saw", "Square", "Triangle"}, func(n string) {
 		if w, ok := engine.ParseWaveform(n); ok {
 			e.UpdateParams(func(p *engine.Params) { p.Bass.Waveform = w })
 		}
@@ -52,7 +52,7 @@ func chordsPanel(e *engine.Engine) fyne.CanvasObject {
 	level := newControl("Level", linearMap(0, 1), c.Level, "%.2f", func(v float64) {
 		e.UpdateParams(func(p *engine.Params) { p.Chords.Level = v })
 	})
-	mode := widget.NewSelect([]string{"Pad", "Keys"}, nil)
+	mode := newSelect([]string{"Pad", "Keys"}, nil)
 	mode.OnChanged = func(n string) {
 		m := engine.ChordPad
 		if n == "Keys" {
@@ -90,13 +90,13 @@ func drumsPanel(e *engine.Engine) fyne.CanvasObject {
 // progressionPanel has one free-text chord entry per bar (with presets in a
 // drop-down) plus a key transpose. Symbols are parsed here, on the UI
 // goroutine; invalid ones show the parse error and are not applied.
-func progressionPanel(e *engine.Engine) fyne.CanvasObject {
+func progressionPanel(e *engine.Engine, togglePlay func()) fyne.CanvasObject {
 	pat := e.Pattern()
 	status := widget.NewLabel("")
 	bars := make([]fyne.CanvasObject, 0, engine.BarsPerLoop)
 	for bar := 0; bar < engine.BarsPerLoop; bar++ {
 		bar := bar
-		s := widget.NewSelectEntry(engine.ChordPresets())
+		s := newChordEntry(engine.ChordPresets(), togglePlay)
 		s.OnChanged = func(text string) {
 			c, err := theory.ParseChord(text)
 			if err != nil {

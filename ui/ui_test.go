@@ -10,7 +10,6 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
-	"fyne.io/fyne/v2/widget"
 
 	"github.com/ruskilli/filogen/engine"
 	"github.com/ruskilli/filogen/export"
@@ -26,8 +25,8 @@ func TestBuildAndTogglePlay(t *testing.T) {
 	win.SetContent(content)
 	win.Resize(win.Content().MinSize())
 
-	var play *widget.Button
-	findButton(content, "Play", &play)
+	var play *plainButton
+	findButton(content, playLabel, &play)
 	if play == nil {
 		t.Fatal("Play button not found")
 	}
@@ -41,8 +40,8 @@ func TestBuildAndTogglePlay(t *testing.T) {
 	}
 }
 
-func findButton(root fyne.CanvasObject, text string, out **widget.Button) {
-	if b, ok := root.(*widget.Button); ok && b.Text == text {
+func findButton(root fyne.CanvasObject, text string, out **plainButton) {
+	if b, ok := root.(*plainButton); ok && b.Text == text {
 		*out = b
 		return
 	}
@@ -114,9 +113,9 @@ func TestChainEditorAddEditRemove(t *testing.T) {
 	defer a.Quit()
 	e := engine.New()
 	ed := newChainEditor(e, engine.Drums)
-	var add *widget.Select
+	var add *plainSelect
 	walk(ed.obj, func(o fyne.CanvasObject) {
-		if s, ok := o.(*widget.Select); ok {
+		if s, ok := o.(*plainSelect); ok {
 			add = s
 		}
 	})
@@ -132,9 +131,9 @@ func TestChainEditorAddEditRemove(t *testing.T) {
 		t.Fatalf("selector should reset, got %q", add.Selected)
 	}
 
-	var sliders []*widget.Slider
+	var sliders []*plainSlider
 	walk(ed.obj, func(o fyne.CanvasObject) {
-		if s, ok := o.(*widget.Slider); ok {
+		if s, ok := o.(*plainSlider); ok {
 			sliders = append(sliders, s)
 		}
 	})
@@ -146,13 +145,13 @@ func TestChainEditorAddEditRemove(t *testing.T) {
 		t.Fatalf("density = %v after slider move, want 0.8", got)
 	}
 
-	var bypass *widget.Check
-	var remove *widget.Button
+	var bypass *plainCheck
+	var remove *plainButton
 	walk(ed.obj, func(o fyne.CanvasObject) {
 		switch w := o.(type) {
-		case *widget.Check:
+		case *plainCheck:
 			bypass = w
-		case *widget.Button:
+		case *plainButton:
 			if w.Text == "Remove" {
 				remove = w
 			}
@@ -202,13 +201,13 @@ func TestLayoutAndInitialValues(t *testing.T) {
 	if len(scrolls) == 0 {
 		t.Fatal("content should contain a VScroll")
 	}
-	var entries []*widget.SelectEntry
+	var entries []*chordEntry
 	collect(content, &entries)
 	if len(entries) != engine.BarsPerLoop {
 		t.Fatalf("progression entries = %d, want %d", len(entries), engine.BarsPerLoop)
 	}
 	c := newControl("Click", linearMap(0, 1), e.Params().Metronome.Level, "%.2f", func(float64) {})
-	var sliders []*widget.Slider
+	var sliders []*plainSlider
 	collect(c.obj, &sliders)
 	if got := linearMap(0, 1).toValue(sliders[0].Value); math.Abs(got-engine.New().Params().Metronome.Level) > 0.01 {
 		t.Fatalf("click slider = %v, want engine default", got)

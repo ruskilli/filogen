@@ -66,7 +66,7 @@ func chordStepFromLabel(l string, old engine.ChordStep) engine.ChordStep {
 // cycleButton is a compact button that advances through a fixed list of
 // labels on tap and steps backwards on secondary tap.
 type cycleButton struct {
-	widget.Button
+	plainButton
 	back func()
 }
 
@@ -83,7 +83,7 @@ func newCycleButton(text string, next, back func()) *cycleButton {
 func (b *cycleButton) TappedSecondary(*fyne.PointEvent) { b.back() }
 
 // MinSize keeps the cell narrow so 16 columns fit.
-func (b *cycleButton) MinSize() fyne.Size { return fyne.NewSize(30, b.Button.MinSize().Height) }
+func (b *cycleButton) MinSize() fyne.Size { return fyne.NewSize(30, b.plainButton.MinSize().Height) }
 
 // cycler wires a cycleButton to a label list; get/set translate the label.
 func cycler(labels []string, current string, apply func(label string)) *cycleButton {
@@ -139,7 +139,7 @@ func newStepGrid(e *engine.Engine) *stepGrid {
 		var objs []fyne.CanvasObject
 		for i := 0; i < engine.StepsPerBar; i++ {
 			i := i
-			c := widget.NewCheck("", func(on bool) {
+			c := newCheck("", func(on bool) {
 				e.UpdatePattern(func(p *engine.Pattern) { *get(p, i) = on })
 			})
 			c.Checked = *get(&pat, i)
@@ -192,3 +192,6 @@ func (g *stepGrid) setStep(step int) {
 	}
 	g.last = step
 }
+
+// FocusGained implements fyne.Focusable; see releaseFocus.
+func (b *cycleButton) FocusGained() { releaseFocus(b) }

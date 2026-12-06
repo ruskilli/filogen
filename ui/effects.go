@@ -34,7 +34,7 @@ type chainEditor struct {
 
 func newChainEditor(e *engine.Engine, t engine.ChainTarget) *chainEditor {
 	c := &chainEditor{e: e, target: t, slots: container.NewVBox()}
-	add := widget.NewSelect(engine.EffectTypes(), nil)
+	add := newSelect(engine.EffectTypes(), nil)
 	add.PlaceHolder = "Add effect…"
 	add.OnChanged = func(typ string) {
 		if typ == "" {
@@ -89,12 +89,12 @@ func (c *chainEditor) slot(i int, es engine.EffectSpec) fyne.CanvasObject {
 		return widget.NewLabel(es.Type + ": " + err.Error())
 	}
 	title := widget.NewLabelWithStyle(fmt.Sprintf("%s (%s)", es.Type, eff.Kind()), fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	bypass := widget.NewCheck("Bypass", nil)
+	bypass := newCheck("Bypass", nil)
 	bypass.Checked = es.Bypass
 	bypass.OnChanged = func(on bool) { _ = c.e.SetEffectBypass(c.target, i, on) }
-	up := widget.NewButton("Up", func() { c.move(i, -1) })
-	down := widget.NewButton("Down", func() { c.move(i, 1) })
-	remove := widget.NewButton("Remove", func() { c.remove(i) })
+	up := newButton("Up", func() { c.move(i, -1) })
+	down := newButton("Down", func() { c.move(i, 1) })
+	remove := newButton("Remove", func() { c.remove(i) })
 	header := container.NewHBox(title, bypass, up, down, remove)
 
 	var ctrls []control

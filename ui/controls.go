@@ -39,7 +39,7 @@ func logMap(lo, hi float64) sliderMap {
 // newControl builds "label [slider] value". format renders the value text.
 func newControl(label string, m sliderMap, initial float64, format string, onChange func(float64)) control {
 	val := widget.NewLabel("")
-	s := widget.NewSlider(0, 1000)
+	s := newSlider(0, 1000)
 	s.Step = 1
 	s.SetValue(m.fromValue(initial))
 	s.OnChanged = func(pos float64) {
