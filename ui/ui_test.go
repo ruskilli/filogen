@@ -10,6 +10,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 
 	"github.com/ruskilli/filogen/engine"
 	"github.com/ruskilli/filogen/export"
@@ -131,16 +132,12 @@ func TestChainEditorAddEditRemove(t *testing.T) {
 		t.Fatalf("selector should reset, got %q", add.Selected)
 	}
 
-	var sliders []*plainSlider
-	walk(ed.obj, func(o fyne.CanvasObject) {
-		if s, ok := o.(*plainSlider); ok {
-			sliders = append(sliders, s)
-		}
-	})
-	if len(sliders) != 4 { // density, intensity, brightness, mix
-		t.Fatalf("got %d sliders, want 4", len(sliders))
+	var knobs []*knob
+	collect(ed.obj, &knobs)
+	if len(knobs) != 4 { // density, intensity, brightness, mix
+		t.Fatalf("got %d knobs, want 4", len(knobs))
 	}
-	sliders[0].SetValue(800)
+	knobs[0].setUser(0.8)
 	if got := e.Chain(engine.Drums)[0].Params["density"]; got < 0.79 || got > 0.81 {
 		t.Fatalf("density = %v after slider move, want 0.8", got)
 	}
@@ -152,7 +149,7 @@ func TestChainEditorAddEditRemove(t *testing.T) {
 		case *plainCheck:
 			bypass = w
 		case *plainButton:
-			if w.Text == "Remove" {
+			if w.Icon == theme.DeleteIcon() {
 				remove = w
 			}
 		}

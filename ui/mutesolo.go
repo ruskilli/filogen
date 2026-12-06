@@ -15,7 +15,7 @@ import (
 	"github.com/ruskilli/filogen/engine"
 )
 
-// Per-channel strip: name | M | S | volume knob | pan knob. The grid rows
+// Per-channel strip: name | M | S | volume knob | pan knob | chain on/off + FX. The grid rows
 // are the channels (row i is channel i). channelStrip takes any channel index,
 // so a dynamic list of rows can reuse it.
 //
@@ -38,6 +38,7 @@ type msButton struct {
 	litCol color.RGBA
 	on     bool
 	toggle func()
+	w      float32 // minimum width (0: square)
 	bg     *canvas.Rectangle
 	label  *canvas.Text
 }
@@ -69,7 +70,7 @@ func (b *msButton) set(on bool) {
 func (b *msButton) Tapped(*fyne.PointEvent) { b.toggle() }
 
 // MinSize implements fyne.Widget.
-func (b *msButton) MinSize() fyne.Size { return fyne.NewSize(22, 22) }
+func (b *msButton) MinSize() fyne.Size { return fyne.NewSize(max(22, b.w), 22) }
 
 // CreateRenderer implements fyne.Widget.
 func (b *msButton) CreateRenderer() fyne.WidgetRenderer {
@@ -144,7 +145,7 @@ var panSpec = knobSpec{
 // label, when not nil, is the name's label and is dimmed while the channel is
 // effectively silent. The strip refreshes itself after any mute/solo change
 // made through it or through the keyboard shortcuts.
-func channelStrip(e *engine.Engine, ch int, name fyne.CanvasObject, label *widget.Label) fyne.CanvasObject {
+func channelStrip(e *engine.Engine, ch int, rowName string, name fyne.CanvasObject, label *widget.Label) fyne.CanvasObject {
 	s := &strip{e: e, ch: ch, label: label}
 	s.m = newMSButton("M", colMuteOn, func() {
 		e.SetChannelMute(ch, !e.ChannelMute(ch))
@@ -167,7 +168,10 @@ func channelStrip(e *engine.Engine, ch int, name fyne.CanvasObject, label *widge
 	strips[e] = append(strips[e], s)
 	stripsMu.Unlock()
 	s.refresh()
-	return container.NewHBox(name, s.m, s.s, s.vol, s.pan)
+	inst := instrumentForRow(e, rowName)
+	return container.NewHBox(name, s.m, s.s, s.vol, s.pan,
+		instButton(e, fxTarget{inst: inst, name: rowName, instrument: true}),
+		fxControl(e, fxTarget{inst: inst, name: rowName}).obj)
 }
 
 // stripPlaceholder is an empty cell as wide as a strip, for header rows.
@@ -176,7 +180,9 @@ func stripPlaceholder(name fyne.CanvasObject) fyne.CanvasObject {
 		container.NewGridWrap(fyne.NewSize(22, 22)),
 		container.NewGridWrap(fyne.NewSize(22, 22)),
 		container.NewGridWrap(fyne.NewSize(knobSize, knobSize)),
-		container.NewGridWrap(fyne.NewSize(knobSize, knobSize)))
+		container.NewGridWrap(fyne.NewSize(knobSize, knobSize)),
+		container.NewGridWrap(fyne.NewSize(instButtonW, 22)),
+		container.NewGridWrap(fyne.NewSize(fxCellW-4, 22)))
 }
 
 // gridRowChannel maps a step-grid row name to its channel; -1 for none.
@@ -199,7 +205,7 @@ func gridRowChannel(name string) int {
 // rowStrip is the grid hook: the name cell of a grid row with its strip.
 func rowStrip(e *engine.Engine, rowName string, name fyne.CanvasObject, label *widget.Label) fyne.CanvasObject {
 	if ch := gridRowChannel(rowName); ch >= 0 {
-		return channelStrip(e, ch, name, label)
+		return channelStrip(e, ch, rowName, name, label)
 	}
 	return stripPlaceholder(name)
 }
@@ -219,4 +225,13 @@ func installMuteSoloShortcuts(c fyne.Canvas, e *engine.Engine) {
 			refreshStrips(e)
 		})
 	}
+}
+
+// instrumentForRow is the instrument a grid row plays (and whose effect chain
+// and settings its buttons edit); 0 when the song has none.
+func instrumentForRow(e *engine.Engine, rowName string) int {
+	if ch := gridRowChannel(rowName); ch >= 0 {
+		return e.GridInstrument(ch)
+	}
+	return 0
 }

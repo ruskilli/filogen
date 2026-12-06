@@ -102,18 +102,13 @@ func buildBody(win fyne.Window, e *engine.Engine, trLabel *widget.Label) (conten
 	installMuteSoloShortcuts(win.Canvas(), e)
 	transport := bar.obj
 
+	hub := newFXHub(e, togglePlay)
 	grid := newStepGrid(e, togglePlay)
-	panels := container.NewGridWithColumns(3,
-		widget.NewCard("Bass", "", bassPanel(e)),
-		widget.NewCard("Chords", "", chordsPanel(e)),
-		widget.NewCard("Drums", "", drumsPanel(e)),
-	)
-	top := container.NewVBox(transport, vis.transportStrip(), widget.NewSeparator())
+	master, stopMaster := newMasterRow(e)
+	top := container.NewVBox(transport, vis.bannerStrip(), widget.NewSeparator())
 	body := container.NewVBox(
 		widget.NewCard("Visuals", "", vis.card()),
-		widget.NewCard("Pattern", "", container.NewVBox(grid.obj, progressionPanel(e, togglePlay))),
-		panels,
-		widget.NewCard("Effects", "", newEffectsPanel(e)),
+		widget.NewCard("Pattern", "", container.NewVBox(grid.obj, master.obj, progressionPanel(e, togglePlay))),
 	)
 
 	done := make(chan struct{})
@@ -137,6 +132,8 @@ func buildBody(win fyne.Window, e *engine.Engine, trLabel *widget.Label) (conten
 		if !closed {
 			closed = true
 			stopVis()
+			stopMaster()
+			hub.release()
 			close(done)
 		}
 	}, vis
