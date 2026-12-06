@@ -82,9 +82,16 @@ var bassNoteLabels, bassNoteSemis = func() ([]string, []int) {
 	return ls, ss
 }()
 
+// bassSlideMark prefixes the label of a step that slides into its note.
+const bassSlideMark = "↗"
+
 func bassLabel(s engine.BassStep) string {
 	if !s.On {
 		return bassOffLabel
+	}
+	if s.Slide {
+		s.Slide = false
+		return bassSlideMark + bassLabel(s)
 	}
 	if s.Degree != 0 {
 		for _, iv := range bassChordTones {
@@ -154,7 +161,13 @@ func (b *bassPicker) set(s engine.BassStep) {
 func bassMenu(chord theory.Chord, cur engine.BassStep, pick func(engine.BassStep)) *fyne.Menu {
 	off := fyne.NewMenuItem("-  off (no bass)", func() { pick(engine.BassStep{}) })
 	off.Checked = !cur.On
-	items := []*fyne.MenuItem{off}
+	slide := fyne.NewMenuItem(bassSlideMark+"  Slide into this note (glide from the previous one)", func() {
+		cur.Slide = !cur.Slide
+		pick(cur)
+	})
+	slide.Checked = cur.On && cur.Slide
+	slide.Disabled = !cur.On
+	items := []*fyne.MenuItem{off, slide}
 	rootPC := chord.BassPC()
 	all := append(append([]bassInterval{}, bassChordTones...), bassIntervals...)
 	for _, g := range bassGroupOrder {
@@ -165,7 +178,7 @@ func bassMenu(chord theory.Chord, cur engine.BassStep, pick func(engine.BassStep
 				continue
 			}
 			iv := iv
-			step := engine.BassStep{On: true, Semitone: iv.Semi, Degree: iv.Degree}
+			step := engine.BassStep{On: true, Semitone: iv.Semi, Degree: iv.Degree, Slide: cur.Slide}
 			var txt string
 			if iv.Degree != 0 {
 				txt = fmt.Sprintf("%s — %s (%s on %s)", iv.Label, iv.Hint,
@@ -226,7 +239,9 @@ func (b *bassPicker) Scrolled(ev *fyne.ScrollEvent) {
 		idx--
 	}
 	idx = max(0, min(len(bassNoteLabels)-1, idx))
-	b.set(bassStep(bassNoteLabels[idx]))
+	st := bassStep(bassNoteLabels[idx])
+	st.Slide = st.On && b.cur.Slide
+	b.set(st)
 }
 
 // MinSize keeps the cell narrow so 16 columns fit.

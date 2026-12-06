@@ -39,7 +39,6 @@ func wahSawLead() (engine.Params, engine.Pattern) {
 	p.Bass.Waveform = engine.Saw
 	p.Bass.Cutoff = 5000
 	p.Bass.EnvAmount = 0
-	p.Bass.Glide = 0.01
 	p.Bass.Decay = 0.35
 	p.Bass.Level = 0.5
 	pat := engine.DefaultPattern()

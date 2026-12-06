@@ -20,7 +20,7 @@ func testSong(channels, rows int) *Song {
 	bassIn := NewInstrument(tBass, "bass", TypeBass)
 	bassIn.Params = normalizeInstrumentParams(TypeBass, map[string]float64{
 		"waveform": float64(Sine), "cutoff": 12000, "resonance": 0, "envAmount": 0,
-		"decay": 3, "level": 1, "glide": 0.0005,
+		"decay": 3, "level": 1,
 	})
 	s := &Song{
 		BPM: 80, RowsPerBeat: 4, SwingGrid: Swing16,
@@ -363,8 +363,8 @@ func TestBassFollowsSlashBass(t *testing.T) {
 	e.Play()
 	e.Render(1000)
 	b := e.chans[ChanBass].voices[0].bass
-	if want := midiToFreq(36 + 7); b.target != want {
-		t.Fatalf("bass target %v, want G (%v)", b.target, want)
+	if want := 36.0 + 7; b.tgt != want {
+		t.Fatalf("bass target %v, want G (%v)", b.tgt, want)
 	}
 }
 

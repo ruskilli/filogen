@@ -76,8 +76,15 @@ func TestInstrumentChoiceIsSelect(t *testing.T) {
 	w := f.openInst(t, "Bass")
 	var sels []*plainSelect
 	collect(w.inst.params, &sels)
-	if len(sels) != 1 || len(sels[0].Options) != 4 || sels[0].Selected != "Saw" {
+	if len(sels) != 2 || len(sels[0].Options) != 4 || sels[0].Selected != "Saw" {
 		t.Fatalf("waveform select: %+v", sels)
+	}
+	if g := sels[1]; len(g.Options) != 3 || g.Selected != "Off" || g.Options[1] != "Legato" || g.Options[2] != "Always" {
+		t.Fatalf("glide select: %+v", g)
+	}
+	sels[1].SetSelected("Legato")
+	if got := f.e.InstrumentParams(w.inst.id)["glide"]; got != float64(engine.GlideLegato) {
+		t.Fatalf("glide = %v", got)
 	}
 	sels[0].SetSelected("Square")
 	if got := f.e.InstrumentParams(w.inst.id)["waveform"]; got != float64(engine.Square) {

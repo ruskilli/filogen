@@ -103,6 +103,19 @@ func InstrumentTypes() []string {
 // canonicalInstrument converts the legacy type "chords" (+ "mode" param) to
 // "pad" or "keys" and drops the mode parameter. Other types pass through.
 func canonicalInstrument(typ string, params map[string]float64) (string, map[string]float64) {
+	if typ == TypeBass {
+		// Older files stored "glide" as a smoothing time in seconds; it is
+		// now the glide mode, so a non-integer value means Off.
+		if v, ok := params["glide"]; ok && v != math.Trunc(v) {
+			out := make(map[string]float64, len(params))
+			for k, v := range params {
+				if k != "glide" {
+					out[k] = v
+				}
+			}
+			return typ, out
+		}
+	}
 	if typ != TypeChords {
 		return typ, params
 	}
@@ -548,6 +561,20 @@ func toneParamSpecs(typ string) []InstParamSpec {
 	return specs
 }
 
+// The bass has the parameters waveform, cutoff, resonance, envAmount, decay,
+// level and the glide pair:
+//
+//	glide      0 Off, 1 Legato, 2 Always (see GlideMode)
+//	glidetime  glide time in ms (5..1000), the same for every interval
+//
+// Pitch precedence on a bass channel, highest first: an arpeggio (0xy) sets
+// the pitch of every tick; a note cell with 3xx (tone portamento) slides the
+// held note at the tracker speed and never uses the instrument glide (with
+// nothing held it plays as a plain note, also without glide); 1xx/2xx move
+// the live pitch; otherwise a new note follows the glide setting. The first
+// note after Play never glides. Grid slide steps (BassStep.Slide) are 3xx
+// cells.
+//
 // InstrumentParamSpecs lists the parameters of an instrument type. Tonal
 // instruments (any ToneTypes entry) have the chord layer's parameters
 //
@@ -575,7 +602,8 @@ func InstrumentParamSpecs(typ string) []InstParamSpec {
 			{"envAmount", 0, 1, 0.4},
 			{"decay", 0.02, 3, 0.3},
 			{"level", 0, 1, 0.7},
-			{"glide", 0.0005, 0.5, 0.02},
+			{"glide", 0, 2, 0},
+			{"glidetime", 5, 1000, 80},
 		}
 	case TypeChords:
 		return toneParamSpecs("keys")
@@ -597,7 +625,7 @@ func normalizeInstrumentParams(typ string, in map[string]float64) map[string]flo
 			v = sp.Def
 		}
 		v = clamp(v, sp.Min, sp.Max)
-		if sp.Name == "waveform" || sp.Name == "voices" {
+		if sp.Name == "waveform" || sp.Name == "voices" || sp.Name == "glide" {
 			v = math.Round(v)
 		}
 		out[sp.Name] = v
@@ -613,12 +641,14 @@ func NewInstrument(id int, name, typ string) Instrument {
 
 func bassParamsOf(p map[string]float64) BassParams {
 	return BassParams{Waveform: Waveform(int(math.Round(p["waveform"]))), Cutoff: p["cutoff"], Resonance: p["resonance"],
-		EnvAmount: p["envAmount"], Decay: p["decay"], Level: p["level"], Glide: p["glide"]}
+		EnvAmount: p["envAmount"], Decay: p["decay"], Level: p["level"],
+		Glide: GlideMode(int(math.Round(p["glide"]))), GlideTime: p["glidetime"] / 1000}
 }
 
 func bassParamMap(b BassParams) map[string]float64 {
 	return map[string]float64{"waveform": float64(b.Waveform), "cutoff": b.Cutoff, "resonance": b.Resonance,
-		"envAmount": b.EnvAmount, "decay": b.Decay, "level": b.Level, "glide": b.Glide}
+		"envAmount": b.EnvAmount, "decay": b.Decay, "level": b.Level,
+		"glide": float64(b.Glide), "glidetime": b.GlideTime * 1000}
 }
 
 // chordParamsOf is the legacy ChordParams view of a tonal instrument. Params

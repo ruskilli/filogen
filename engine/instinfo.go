@@ -13,7 +13,7 @@ import (
 // do not describe themselves.
 var instParamLabels = map[string]string{
 	"level": "Level", "cutoff": "Cutoff", "resonance": "Resonance", "envAmount": "Env amt",
-	"decay": "Decay", "glide": "Glide", "waveform": "Waveform", "strumdir": "Strum",
+	"decay": "Decay", "glide": "Glide", "glidetime": "Glide time", "waveform": "Waveform", "strumdir": "Strum",
 	"voices": "Voices", "choke": "Choke group",
 }
 
@@ -51,8 +51,14 @@ func InstrumentParamInfo(typ string) []ParamSpec {
 			switch sp.Name {
 			case "cutoff":
 				ps.Unit, ps.Log = "Hz", true
-			case "decay", "glide":
+			case "decay":
 				ps.Unit, ps.Log = "s", true
+			case "glidetime":
+				ps.Unit, ps.Log = "ms", true
+			case "glide":
+				for g := GlideOff; g <= GlideAlways; g++ {
+					ps.Choices = append(ps.Choices, g.String())
+				}
 			case "waveform":
 				for w := Sine; w <= Triangle; w++ {
 					ps.Choices = append(ps.Choices, w.String())
@@ -77,7 +83,7 @@ func (e *Engine) SetInstrumentParam(id int, name string, v float64) error {
 		for _, sp := range InstrumentParamSpecs(in.Type) {
 			if sp.Name == name {
 				v = clamp(v, sp.Min, sp.Max)
-				if name == "waveform" || name == "voices" {
+				if name == "waveform" || name == "voices" || name == "glide" {
 					v = math.Round(v)
 				}
 				in.Params[name] = v

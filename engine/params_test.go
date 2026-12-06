@@ -19,7 +19,7 @@ func TestSetParamsClampsEachFieldToItsRange(t *testing.T) {
 		{"Bass.Cutoff", func(p *Params, v float64) { p.Bass.Cutoff = v }, func(p Params) float64 { return p.Bass.Cutoff }, 30, 12000},
 		{"Bass.Resonance", func(p *Params, v float64) { p.Bass.Resonance = v }, func(p Params) float64 { return p.Bass.Resonance }, 0, 1},
 		{"Bass.Decay", func(p *Params, v float64) { p.Bass.Decay = v }, func(p Params) float64 { return p.Bass.Decay }, 0.02, 3},
-		{"Bass.Glide", func(p *Params, v float64) { p.Bass.Glide = v }, func(p Params) float64 { return p.Bass.Glide }, 0.0005, 0.5},
+		{"Bass.GlideTime", func(p *Params, v float64) { p.Bass.GlideTime = v }, func(p Params) float64 { return p.Bass.GlideTime }, 0.005, 1},
 		{"Chords.Cutoff", func(p *Params, v float64) { p.Chords.Cutoff = v }, func(p Params) float64 { return p.Chords.Cutoff }, 100, 12000},
 		{"Chords.Attack", func(p *Params, v float64) { p.Chords.Attack = v }, func(p Params) float64 { return p.Chords.Attack }, 0.001, 3},
 		{"Chords.Release", func(p *Params, v float64) { p.Chords.Release = v }, func(p Params) float64 { return p.Chords.Release }, 0.01, 4},
@@ -52,7 +52,7 @@ func extremeParams(v float64) Params {
 	p.Tempo, p.Swing, p.Master = v, v, v
 	p.Drums = DrumParams{v, v, v}
 	p.Bass = BassParams{Waveform: Waveform(99), Cutoff: v, Resonance: v, EnvAmount: v,
-		Decay: v, Level: v, Glide: v}
+		Decay: v, Level: v, Glide: GlideMode(99), GlideTime: v}
 	p.Chords = ChordParams{Mode: ChordMode(99), Cutoff: v, Attack: v, Release: v, Level: v}
 	return p
 }

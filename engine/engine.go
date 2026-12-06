@@ -37,7 +37,7 @@ func DefaultParams() Params {
 		Master:    0.65,
 		Drums:     DrumParams{KickLevel: 0.9, SnareLevel: 0.7, HatLevel: 0.6},
 		Bass: BassParams{Waveform: Saw, Cutoff: 420, Resonance: 0.25, EnvAmount: 0.4,
-			Decay: 0.3, Level: 0.7, Glide: 0.02},
+			Decay: 0.3, Level: 0.7, GlideTime: 0.08},
 		Chords: ChordDefaults(ChordKeys),
 	}
 }
@@ -59,7 +59,8 @@ func (p *Params) sanitize() {
 	b.EnvAmount = clamp(b.EnvAmount, 0, 1)
 	b.Decay = clamp(b.Decay, 0.02, 3)
 	b.Level = clamp(b.Level, 0, 1)
-	b.Glide = clamp(b.Glide, 0.0005, 0.5)
+	b.Glide = GlideMode(clamp(float64(b.Glide), 0, float64(GlideAlways)))
+	b.GlideTime = clamp(b.GlideTime, 0.005, 1)
 	c := &p.Chords
 	c.Cutoff = clamp(c.Cutoff, 100, 12000)
 	c.Attack = clamp(c.Attack, 0.001, 3)

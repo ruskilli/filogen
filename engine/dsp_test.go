@@ -241,8 +241,8 @@ func TestBassEachWaveformSoundsThenReleases(t *testing.T) {
 		t.Run(w.String(), func(t *testing.T) {
 			var b bass
 			b.setParams(BassParams{Waveform: w, Cutoff: 800, Resonance: 0.25, EnvAmount: 0.4,
-				Decay: 0.3, Level: 0.7, Glide: 0.02})
-			b.noteOn(45, 1)
+				Decay: 0.3, Level: 0.7, GlideTime: 0.02})
+			b.noteOn(45, 1, true)
 			held := runFloat(secs(0.5), b.next)
 			requireFinite(t, w.String(), held)
 			if peakOf(held) < 0.05 {

@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"math"
+
 	"github.com/ruskilli/filogen/theory"
 )
 
@@ -161,7 +163,13 @@ func applyGridPattern(s *Song, p Pattern) {
 		}
 		if bs := p.Bass[step]; bs.On {
 			note := 36 + bs.noteOffset(p.ChordAt(bar, step))
-			pat.Cells[r][ChanBass] = NoteCell(int16(note), ids[TypeBass])
+			cell := NoteCell(int16(note), ids[TypeBass])
+			if bs.Slide {
+				if prev, ok := slidePrev(p, bar, step); ok {
+					cell.Fx, cell.FxParam = '3', slideSpeed(s, pat, r, float64(note-prev), ids[TypeBass])
+				}
+			}
+			pat.Cells[r][ChanBass] = cell
 		}
 		if cs := p.ChordSteps[step]; cs.On {
 			cell := ChordCell(p.stepChord(bar, step), ids[TypeChords])
@@ -173,7 +181,9 @@ func applyGridPattern(s *Song, p Pattern) {
 	}
 	for r := 0; r < pat.Rows; r++ {
 		step := r % gridSteps
-		if p.Bass[step].On {
+		// The note before a slide step is held up to it (no NoteOff), so
+		// that the slide has a note to start from.
+		if p.Bass[step].On && !p.Bass[(step+nextBass(p, step))%gridSteps].Slide {
 			gate := 1
 			for j := step + 1; j < gridSteps && j-step < 4 && !p.Bass[j].On; j++ {
 				gate++
@@ -185,6 +195,58 @@ func applyGridPattern(s *Song, p Pattern) {
 		}
 	}
 	s.snapStep0()
+}
+
+// nextBass returns the distance in steps (1..16, wrapping into the next bar)
+// to the next active bass step after step, or 16 when step is the only one.
+func nextBass(p Pattern, step int) int {
+	for d := 1; d < gridSteps; d++ {
+		if p.Bass[(step+d)%gridSteps].On {
+			return d
+		}
+	}
+	return gridSteps
+}
+
+// slidePrev returns the note (MIDI) of the bass step before step in the loop,
+// in the bar it sounds in. ok is false when there is no bass step.
+func slidePrev(p Pattern, bar, step int) (note int, ok bool) {
+	for d := 1; d <= gridSteps; d++ {
+		ps := ((step-d)%gridSteps + gridSteps) % gridSteps
+		if !p.Bass[ps].On {
+			continue
+		}
+		pbar := bar
+		if ps >= step {
+			pbar = (bar + BarsPerLoop - 1) % BarsPerLoop
+		}
+		return 36 + p.Bass[ps].noteOffset(p.ChordAt(pbar, ps)), true
+	}
+	return 0, false
+}
+
+// slideSpeed is the 3xx parameter that glides delta semitones in about the
+// bass instrument's glide time. The tracker moves the pitch by param/32
+// semitones per tick, and a 3xx acts on the ticks of its own row only, so the
+// slide is at most one row long (speed-1 ticks) and, if the interval is too
+// large for the time asked for, gets as fast as it must to arrive.
+func slideSpeed(s *Song, pat *TrackPattern, row int, delta float64, bassID uint8) uint8 {
+	ms := 80.0
+	if in := s.Instrument(int(bassID)); in != nil {
+		if v, ok := in.Params["glidetime"]; ok {
+			ms = v
+		}
+	}
+	swing := s.Swing
+	if s.RowsPerBeat%2 == 1 {
+		swing = 0
+	}
+	tick := rowDuration(s.BPM, s.RowsPerBeat, row, pat.Rows, swing, s.SwingGrid) / DefaultSpeed / SampleRate
+	d := math.Abs(delta) * 32
+	n := int(math.Round(ms / 1000 / tick))
+	n = max(n, int(math.Ceil(d/255)))
+	n = max(1, min(n, DefaultSpeed-1))
+	return uint8(clamp(math.Ceil(d/float64(n)), 1, 255))
 }
 
 func putNoteOff(pat *TrackPattern, row, ch int) {
@@ -282,8 +344,10 @@ func gridPattern(s *Song, prog [BarsPerLoop]theory.Chord) Pattern {
 		if c := pat.Cells[step][ChanBass]; c.Triggers() && !c.HasChord() {
 			chord := p.ChordAt(0, step)
 			base := 36 + theory.PitchClass(chord.BassPC())
-			p.Bass[step] = BassStep{On: true, Semitone: int(c.Note) - base}
+			slide := c.Fx == '3' && c.FxParam != 0
+			p.Bass[step] = BassStep{On: true, Semitone: int(c.Note) - base, Slide: slide}
 			if m := s.grid.Bass[step]; m.On && m.Degree != 0 && 36+m.noteOffset(chord) == int(c.Note) {
+				m.Slide = slide
 				p.Bass[step] = m
 			}
 		}

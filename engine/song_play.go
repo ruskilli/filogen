@@ -212,6 +212,11 @@ func newChannel(defPan float64) *channel {
 func (c *channel) resetState() {
 	c.cur, c.instID, c.vol = nil, 0, 64
 	c.hasNote, c.porta = false, 0
+	for _, v := range c.voices {
+		if v.bass != nil {
+			v.bass.reset() // no glide from a stale pitch
+		}
+	}
 	c.fx, c.fxp, c.arpOn, c.arpPrev = 0, 0, false, false
 	c.hasLast = false
 	c.pan, c.panTarget = c.defPan, c.defPan
@@ -516,7 +521,8 @@ func (e *Engine) trigger(ch *channel, c Cell, vol int) {
 		e.chokeGroup(int(math.Round(in.Params[chokeParam])))
 	case itBass:
 		v.bass.vel = vel
-		v.bass.noteOn(int(c.Note)+s.Transpose, vel)
+		// An explicit 3xx on the cell overrides the instrument glide.
+		v.bass.noteOn(int(c.Note)+s.Transpose, vel, c.Fx != '3')
 		ch.hasNote, ch.pitch, ch.ref, ch.target = true, float64(c.Note), float64(c.Note), float64(c.Note)
 	case itDrumVoice:
 		v.drum.trigger(vel, float64(c.Note-DrumVoiceRefNote))

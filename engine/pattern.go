@@ -17,6 +17,10 @@ type BassStep struct {
 	On       bool
 	Semitone int
 	Degree   int
+	// Slide makes the step glide from the previous bass note (the 303
+	// "slide" flag), whatever the instrument's glide setting. It is written
+	// as a 3xx tone portamento on the step's cell, see applyGridPattern.
+	Slide bool
 }
 
 // noteOffset returns the note of s above 36 for the bar chord c.

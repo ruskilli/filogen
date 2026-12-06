@@ -82,7 +82,8 @@
         "cutoff": 420,
         "decay": 0.3,
         "envAmount": 0.4,
-        "glide": 0.02,
+        "glide": 0,
+        "glidetime": 80,
         "level": 0.7,
         "resonance": 0.25,
         "waveform": 1
