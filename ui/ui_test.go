@@ -157,6 +157,9 @@ func TestChainEditorAddEditRemove(t *testing.T) {
 			}
 		}
 	})
+	if err := e.SetChain(engine.Master, engine.LofiClassicChain()); err != nil {
+		t.Fatal(err)
+	}
 	test.Tap(bypass)
 	if !e.Chain(engine.Drums)[0].Bypass {
 		t.Fatal("bypass not applied")
