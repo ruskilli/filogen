@@ -110,9 +110,10 @@ jobs:
           path: build-windows-amd64.tgz
           if-no-files-found: error
 
-  # One universal (arm64 + amd64) app: fyne package -os darwin builds both
-  # slices on this Apple Silicon runner and joins them with lipo. The Intel
-  # runner (macos-13) is retired, and macOS minutes cost 10x, so one job.
+  # arm64-only app. fyne package -os darwin builds both slices on this Apple
+  # Silicon runner and joins them with lipo, so the step below thins the app
+  # binary to arm64. The Intel runner (macos-13) is retired, and macOS minutes
+  # cost 10x, so one job.
   gui-macos:
     name: gui macOS arm64
     runs-on: macos-latest
@@ -194,7 +195,7 @@ jobs:
           scripts/package.sh linux amd64 "$version"
           scripts/package.sh linux arm64 "$version"
           scripts/package.sh windows amd64 "$version"
-          scripts/package.sh darwin universal "$version"
+          scripts/package.sh darwin arm64 "$version"
           # Standalone filogen-render archives for all six targets.
           for target in linux_amd64 linux_arm64 windows_amd64 windows_arm64 darwin_arm64; do
             scripts/package.sh "cli-${target%_*}" "${target#*_}" "$version" "build-render/$target"
