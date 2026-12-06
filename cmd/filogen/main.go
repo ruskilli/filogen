@@ -40,7 +40,7 @@ func run() error {
 	player.Play()
 	defer player.Close()
 
-	a := app.New()
+	a := app.NewWithID("io.github.ruskilli.filogen")
 	win := a.NewWindow("filogen")
 	content, stop := ui.Build(win, eng)
 	defer stop()
