@@ -92,6 +92,10 @@ func TestEffectSpecsAreWellFormed(t *testing.T) {
 		"crush": Processor, "saturation": Processor, "tape": Processor,
 		"telephone": Processor, "tone": Processor,
 		"rain": Texture, "vinyl": Texture, "wind": Texture, "stream": Texture,
+		"chorus": Processor, "flanger": Processor, "phaser": Processor,
+		"tremolo": Processor, "delay": Processor, "reverb": Processor,
+		"overdrive": Processor, "distortion": Processor, "fuzz": Processor,
+		"autowah": Processor, "compressor": Processor, "eq": Processor,
 	}
 	for _, typ := range EffectTypes() {
 		e := newTestEffect(t, typ)
@@ -157,7 +161,12 @@ func TestEveryEffectStaysFiniteAndBoundedAtExtremeParams(t *testing.T) {
 				buf := gapClone(in)
 				processBlocks(e, buf)
 				peak, _, finite := stats(buf)
-				if !finite || peak > 4 {
+				// Three +18 dB EQ bands legitimately exceed 4 at all-max.
+				limit := 4.0
+				if typ == "eq" {
+					limit = 20
+				}
+				if !finite || peak > limit {
 					t.Errorf("%s config %d on %s: finite=%v peak=%v", typ, ci, name, finite, peak)
 				}
 			}
