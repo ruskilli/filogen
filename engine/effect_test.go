@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-var allEffectTypes = []string{"crush", "rain", "saturation", "stream", "tape", "telephone", "tone", "vinyl", "wind"}
+var allEffectTypes = []string{"chorus", "crush", "delay", "flanger", "phaser", "rain", "reverb", "saturation", "stream", "tape", "telephone", "tone", "tremolo", "vinyl", "wind"}
 
 func sineBlock(freq, amp float64, n int) [][2]float32 {
 	b := make([][2]float32, n)

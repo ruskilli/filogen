@@ -20,6 +20,9 @@ type job struct {
 	render func() [][2]float32
 }
 
+// extraJobs lets other files in this package contribute jobs from init().
+var extraJobs []job
+
 func main() {
 	out := flag.String("out", "", "output directory (required)")
 	only := flag.String("only", "", "only render files whose name contains this substring (e.g. kick, bass-saw, mix)")
@@ -34,7 +37,7 @@ func main() {
 	}
 
 	fmt.Printf("%-34s %8s %9s %9s %9s\n", "file", "dur(s)", "peak dB", "rms dB", "dc")
-	for _, j := range jobs() {
+	for _, j := range append(jobs(), extraJobs...) {
 		if *only != "" && !strings.Contains(j.file, *only) {
 			continue
 		}
