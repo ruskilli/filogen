@@ -17,15 +17,17 @@ import (
 //     chord sounding at that step + Semitone (or the chord's third, fifth or
 //     seventh for a BassStep.Degree). A NoteOff follows after the original
 //     gate of up to 4 rows.
-//   - Chords: a trigger is a chord cell holding the step's own chord, else
-//     the bar's chord (next bar's when Push), an Sxx cell for Strum and a
-//     NoteOff Length rows later. The chord sounding at a step is the latest
-//     chord step's at or before it in the bar (Pattern.ChordAt).
+//   - Chords: a trigger is a chord cell holding the step's own chord in that
+//     bar, else the bar's chord (next bar's when Push), an Sxx cell for Strum
+//     and a NoteOff Length rows later. The chord sounding at a step is the
+//     latest chord step's at or before it in the bar (Pattern.ChordAt).
 //
-// Pattern values describe bar 1 and are replicated over all four bars (64
-// rows) when applied; reading a Pattern back looks at bar 1 only. Songs that
-// do not follow this shape are read as well as they can be, and applying a
-// Pattern overwrites those five channels of the first pattern.
+// The drum, bass and chord rhythm of a Pattern is one bar replicated over all
+// BarsPerLoop bars (64 rows) when applied; reading it back takes the rhythm
+// from bar 1. The chord identities are per bar (Pattern.StepChords), written
+// to and read from the chord cells of each bar. Songs that do not follow this
+// shape are read as well as they can be, and applying a Pattern overwrites
+// those five channels of the first pattern.
 
 const gridSteps = StepsPerBar
 
@@ -40,10 +42,40 @@ type gridHints struct {
 	// Push marks chord steps that play the next bar's chord. The cell alone
 	// cannot tell a push from a step chord that happens to equal it.
 	Push [gridSteps]bool
-	// Step0 is the own chord of chord step 1, kept so that the cell on the
-	// first row of a bar is not mistaken for an edit of the bar's chord. Not
-	// saved: after loading, a step-1 chord reads as the bar chord.
-	Step0 theory.Chord
+	// HasProg says that Prog is the progression the song was written with.
+	// Only then are the bar chords known where a step-1 chord (or a push on
+	// step 1) hides them in the first row of the bar.
+	HasProg bool
+	Prog    [BarsPerLoop]theory.Chord
+	// Step0 are the chord cells on the first row of each bar that differ from
+	// Prog, as of the last write or edit: an own chord of step 1 (or a push)
+	// that must not be mistaken for an edit of the bar's chord. Derived from
+	// the cells, see snapStep0.
+	Step0 [BarsPerLoop]theory.Chord
+}
+
+// snapStep0 recomputes the first-row chords of s.grid.Step0 from the cells.
+func (s *Song) snapStep0() {
+	s.grid.Step0 = [BarsPerLoop]theory.Chord{}
+	if !s.grid.HasProg || len(s.Channels) <= ChanChords || len(s.Order) == 0 || len(s.Patterns) == 0 {
+		return
+	}
+	pat := s.Patterns[gridPatternIndex(s)]
+	for b := 0; b < BarsPerLoop && b*gridSteps < pat.Rows; b++ {
+		if c := pat.Cells[b*gridSteps][ChanChords]; c.HasChord() && c.Chord != s.grid.Prog[b] {
+			s.grid.Step0[b] = c.Chord
+		}
+	}
+}
+
+// hasStep0 reports whether any bar's first row hides the bar chord.
+func (h gridHints) hasStep0() bool {
+	for _, c := range h.Step0 {
+		if c.Symbol != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (h gridHints) empty() bool {
@@ -52,7 +84,7 @@ func (h gridHints) empty() bool {
 			return false
 		}
 	}
-	return true
+	return !h.HasProg || !h.hasStep0()
 }
 
 func gridPatternIndex(s *Song) int {
@@ -103,9 +135,9 @@ func applyGridPattern(s *Song, p Pattern) {
 	pat := s.Patterns[idx].Clone()
 	s.Patterns[idx] = pat
 	s.Transpose = p.Transpose
-	s.grid = gridHints{Bass: p.Bass, Step0: p.ChordSteps[0].Chord}
+	s.grid = gridHints{Bass: p.Bass, HasProg: true, Prog: p.Progression}
 	for i, cs := range p.ChordSteps {
-		s.grid.Push[i] = cs.On && cs.Push && !cs.HasChord()
+		s.grid.Push[i] = cs.On && cs.Push
 	}
 	for r := 0; r < pat.Rows; r++ {
 		for ch := ChanKick; ch <= ChanChords; ch++ {
@@ -131,7 +163,7 @@ func applyGridPattern(s *Song, p Pattern) {
 			pat.Cells[r][ChanBass] = NoteCell(int16(note), ids[TypeBass])
 		}
 		if cs := p.ChordSteps[step]; cs.On {
-			cell := ChordCell(p.stepChord(bar, cs), ids[TypeChords])
+			cell := ChordCell(p.stepChord(bar, step), ids[TypeChords])
 			if cs.Strum > 0 {
 				cell.Fx, cell.FxParam = 'S', uint8(cs.Strum)
 			}
@@ -151,6 +183,7 @@ func applyGridPattern(s *Song, p Pattern) {
 			putNoteOff(pat, (r+cs.Length)%pat.Rows, ChanChords)
 		}
 	}
+	s.snapStep0()
 }
 
 func putNoteOff(pat *TrackPattern, row, ch int) {
@@ -161,31 +194,47 @@ func putNoteOff(pat *TrackPattern, row, ch int) {
 
 // gridProgression refreshes the cached progression from chord cells that sit
 // on the first row of a bar and differ from the cache (an edit made through
-// the tracker rather than through the grid).
+// the tracker rather than through the grid). When the song carries the
+// progression it was written with (grid hints, saved in the .filo file), that
+// is the starting point instead of the cache, and a first-row chord that is
+// still the one seen at the last write or edit is a step chord, not an edit.
 func gridProgression(s *Song, cache [BarsPerLoop]theory.Chord) [BarsPerLoop]theory.Chord {
 	if len(s.Channels) <= ChanChords || len(s.Order) == 0 {
 		return cache
 	}
 	pat := s.Patterns[gridPatternIndex(s)]
 	out := cache
+	if s.grid.HasProg {
+		out = s.grid.Prog
+	}
 	for b := 0; b < BarsPerLoop; b++ {
 		r := b * gridSteps
 		if r >= pat.Rows {
 			break
 		}
 		c := pat.Cells[r][ChanChords]
-		if c.HasChord() && c.Chord != cache[b] && c.Chord != cache[(b+1)%BarsPerLoop] && c.Chord != s.grid.Step0 {
+		if c.HasChord() && c.Chord != out[b] && c.Chord != out[(b+1)%BarsPerLoop] && c.Chord != s.grid.Step0[b] {
 			out[b] = c.Chord
 		}
 	}
 	return out
 }
 
+// syncGridHints keeps the hints of a song that has them in step with the
+// progression and cells just published.
+func syncGridHints(s *Song, prog [BarsPerLoop]theory.Chord) {
+	if s.grid.HasProg {
+		s.grid.Prog = prog
+		s.snapStep0()
+	}
+}
+
 // gridPattern reads the grid view of s; prog is the progression to fall
 // back on where the song does not pin a bar's chord down.
 //
-// A chord cell in bar 1 that differs from the bar's chord is a step chord
-// (ChordStep.Chord); one that equals the next bar's chord and is marked in
+// The rhythm (On, Length, Strum) is read from bar 1. In each bar, a chord cell
+// on a trigger that differs from that bar's chord is a step chord of that bar
+// (Pattern.StepChords); one that equals the next bar's chord and is marked in
 // the hints is a push. Tracker notes are absolute, so chord-following bass
 // steps (BassStep.Degree) are kept as markers in the hints. A marker is kept
 // only while the note on that step still equals what it resolves to against
@@ -211,12 +260,16 @@ func gridPattern(s *Song, prog [BarsPerLoop]theory.Chord) Pattern {
 				}
 			}
 			cs.Length = int(clamp(float64(cs.Length), 1, MaxChordLength))
-			switch {
-			case !c.HasChord() || c.Chord == prog[0]:
-			case s.grid.Push[step] && c.Chord == prog[1]:
-				cs.Push = true
-			default:
-				cs.Chord = c.Chord
+			for bar := 0; bar < BarsPerLoop && bar*gridSteps+step < pat.Rows; bar++ {
+				bc := pat.Cells[bar*gridSteps+step][ChanChords]
+				switch {
+				case !bc.Triggers() || !bc.HasChord():
+				case s.grid.Push[step] && bc.Chord == prog[(bar+1)%BarsPerLoop]:
+					cs.Push = true
+				case bc.Chord == prog[bar]:
+				default:
+					p.StepChords[bar][step] = bc.Chord
+				}
 			}
 			if c.Fx == 'S' {
 				cs.Strum = int(clamp(float64(c.FxParam), 0, MaxStrumMs))

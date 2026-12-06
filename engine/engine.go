@@ -250,6 +250,7 @@ func (e *Engine) publishLocked(c *Song) {
 	e.song = c
 	e.firstChord = firstChordOf(c)
 	e.gridProg = gridProgression(c, e.gridProg)
+	syncGridHints(c, e.gridProg)
 	e.an.nameBuses(c)
 }
 

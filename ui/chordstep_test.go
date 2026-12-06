@@ -52,24 +52,37 @@ func chordStepFixture(t *testing.T) (fyne.Window, *engine.Engine, []*chordStepBu
 }
 
 func TestChordStepLabelKeepsOwnChord(t *testing.T) {
-	old := engine.ChordStep{On: true, Length: 4, Strum: 5, Chord: theory.MustParseChord("G7")}
-	if got := chordStepFromLabel("8", old); got.Chord.Symbol != "G7" || got.Length != 8 || got.Strum != 5 {
-		t.Fatalf("hold change lost the chord: %+v", got)
+	old := engine.ChordStep{On: true, Length: 4, Strum: 5}
+	g7 := theory.MustParseChord("G7")
+	if got := chordStepFromLabel("8", old); got.Length != 8 || got.Strum != 5 || !got.On {
+		t.Fatalf("hold change: %+v", got)
 	}
-	if got := chordStepFromLabel("<2", old); got.HasChord() || !got.Push {
-		t.Fatalf("a push has no own chord: %+v", got)
+	if got := chordStepFromLabel("<2", old); !got.Push || got.Length != 2 {
+		t.Fatalf("a push: %+v", got)
 	}
-	if got := chordStepFromLabel("-", old); got.On || got.HasChord() {
+	if got := chordStepFromLabel("-", old); got.On {
 		t.Fatalf("off keeps nothing: %+v", got)
 	}
-	if got := chordStepCaption(old); got != "G7\n4" {
+	// A hold change keeps the step's chords in every bar; off and push drop them.
+	var p engine.Pattern
+	p.ChordSteps[8] = old
+	p.SetStepChord(1, 8, g7)
+	applyHold(&p, 8, "8")
+	if c, ok := p.StepChord(1, 8); !ok || c.Symbol != "G7" || p.ChordSteps[8].Length != 8 {
+		t.Fatalf("hold change lost the chord: %+v", p.StepChords[1][8])
+	}
+	applyHold(&p, 8, "<2")
+	if hasOwnChord(p, 8) {
+		t.Fatal("a push has no own chord")
+	}
+	if got := chordStepCaption(old, g7); got != "G7\n4" {
 		t.Fatalf("caption %q", got)
 	}
-	long := engine.ChordStep{On: true, Length: 2, Chord: theory.MustParseChord("Cmaj7/E")}
-	if got := chordStepCaption(long); got != "Cmaj7…\n2" {
+	long := engine.ChordStep{On: true, Length: 2}
+	if got := chordStepCaption(long, theory.MustParseChord("Cmaj7/E")); got != "Cmaj7…\n2" {
 		t.Fatalf("long caption %q", got)
 	}
-	if got := chordStepCaption(engine.ChordStep{On: true, Length: 2}); got != "2" {
+	if got := chordStepCaption(engine.ChordStep{On: true, Length: 2}, theory.Chord{}); got != "2" {
 		t.Fatalf("caption %q", got)
 	}
 }
@@ -89,9 +102,9 @@ func TestChordStepPopupSetsAndClearsChord(t *testing.T) {
 		t.Fatal("step 9 should start off")
 	}
 	pickChord(b.pop.bar, 7, "7")
-	cs := e.Pattern().ChordSteps[8]
-	if !cs.On || cs.Chord.Symbol != "G7" || cs.Length == 0 {
-		t.Fatalf("after picking G7: %+v", cs)
+	pt := e.Pattern()
+	if cs, own := pt.ChordSteps[8], pt.StepChords[0][8]; !cs.On || own.Symbol != "G7" || cs.Length == 0 {
+		t.Fatalf("after picking G7: %+v %q", cs, own.Symbol)
 	}
 	if b.Text != "G7\n4" {
 		t.Fatalf("caption %q", b.Text)
@@ -102,8 +115,8 @@ func TestChordStepPopupSetsAndClearsChord(t *testing.T) {
 
 	// Hold changes keep the chord.
 	b.pop.hold.SetSelected("8 steps")
-	if cs := e.Pattern().ChordSteps[8]; cs.Length != 8 || cs.Chord.Symbol != "G7" {
-		t.Fatalf("after hold change: %+v", cs)
+	if pt := e.Pattern(); pt.ChordSteps[8].Length != 8 || pt.StepChords[0][8].Symbol != "G7" {
+		t.Fatalf("after hold change: %+v", pt.ChordSteps[8])
 	}
 
 	// Back to the bar's chord.
@@ -114,8 +127,8 @@ func TestChordStepPopupSetsAndClearsChord(t *testing.T) {
 		t.Fatal("clear button missing")
 	}
 	test.Tap(useBar)
-	cs = e.Pattern().ChordSteps[8]
-	if !cs.On || cs.HasChord() || cs.Length != 8 {
+	pt = e.Pattern()
+	if cs := pt.ChordSteps[8]; !cs.On || hasOwnChord(pt, 8) || cs.Length != 8 {
 		t.Fatalf("after clearing: %+v", cs)
 	}
 	if b.Text != "8" {
@@ -129,14 +142,14 @@ func TestChordStepPopupRespectsNoteNameStyle(t *testing.T) {
 	b := btns[4]
 	test.Tap(b)
 	pickChord(b.pop.bar, 10, "maj7")
-	if got := e.Pattern().ChordSteps[4].Chord.Symbol; got != "Bbmaj7" {
+	if got := e.Pattern().StepChords[0][4].Symbol; got != "Bbmaj7" {
 		t.Fatalf("flats style gave %q", got)
 	}
 	noteNames.mode = theory.Sharps
 	b2 := btns[6]
 	test.Tap(b2)
 	pickChord(b2.pop.bar, 10, "maj7")
-	if got := e.Pattern().ChordSteps[6].Chord.Symbol; got != "A#maj7" {
+	if got := e.Pattern().StepChords[0][6].Symbol; got != "A#maj7" {
 		t.Fatalf("sharps style gave %q", got)
 	}
 }
@@ -159,15 +172,16 @@ func TestChordStepWheelAndSecondaryStillCycleHold(t *testing.T) {
 	// A step with its own chord skips pushes, which would drop the chord:
 	// after the longest hold the next value is off.
 	e.UpdatePattern(func(p *engine.Pattern) {
-		p.ChordSteps[0] = engine.ChordStep{On: true, Length: 12, Chord: theory.MustParseChord("Am7")}
+		p.ChordSteps[0] = engine.ChordStep{On: true, Length: 12}
+		p.SetStepChord(2, 0, theory.MustParseChord("Am7")) // another bar: still blocks pushes
 	})
 	b.cycle(1)
-	if got := e.Pattern().ChordSteps[0]; got.Length != 16 || got.Chord.Symbol != "Am7" || got.Push {
-		t.Fatalf("cycled a chord step: %+v", got)
+	if got := e.Pattern(); got.ChordSteps[0].Length != 16 || got.StepChords[2][0].Symbol != "Am7" || got.ChordSteps[0].Push {
+		t.Fatalf("cycled a chord step: %+v", got.ChordSteps[0])
 	}
 	b.cycle(1)
-	if got := e.Pattern().ChordSteps[0]; got.On || got.HasChord() {
-		t.Fatalf("past the longest hold the step goes off: %+v", got)
+	if got := e.Pattern(); got.ChordSteps[0].On || hasOwnChord(got, 0) {
+		t.Fatalf("past the longest hold the step goes off: %+v", got.ChordSteps[0])
 	}
 }
 
@@ -229,16 +243,21 @@ func TestBassMenuIsCompactAndUsesSoundingChord(t *testing.T) {
 	// The picker asks for the chord of its own step, not bar 1's.
 	_, e, _, _ := chordStepFixture(t)
 	e.UpdatePattern(func(p *engine.Pattern) {
-		p.ChordSteps[8] = engine.ChordStep{On: true, Length: 8, Chord: theory.MustParseChord("G7")}
+		p.ChordSteps[8] = engine.ChordStep{On: true, Length: 8}
+		p.SetStepChord(1, 8, theory.MustParseChord("G7"))
 	})
 	g := newStepGrid(e, func() {})
 	var pickers []*bassPicker
 	collect(g.obj, &pickers)
-	if got := pickers[9].chord().Symbol; got != "G7" {
-		t.Fatalf("step 10 hint chord %q, want G7", got)
+	if got := pickers[9].chord().Symbol; got != "Dm9" {
+		t.Fatalf("bar 1 step 10 hint chord %q, want the bar chord", got)
 	}
-	if got := pickers[3].chord().Symbol; got != "Dm9" {
-		t.Fatalf("step 4 hint chord %q, want the bar chord", got)
+	g.selectBar(1)
+	if got := pickers[9].chord().Symbol; got != "G7" {
+		t.Fatalf("bar 2 step 10 hint chord %q, want G7", got)
+	}
+	if got := pickers[3].chord().Symbol; got != "G13" {
+		t.Fatalf("bar 2 step 4 hint chord %q, want the bar chord", got)
 	}
 }
 
@@ -254,8 +273,10 @@ func TestMultiChordScreenshots(t *testing.T) {
 	e.UpdatePattern(func(p *engine.Pattern) {
 		p.ChordSteps = [engine.StepsPerBar]engine.ChordStep{}
 		p.ChordSteps[0] = engine.ChordStep{On: true, Length: 8}
-		p.ChordSteps[8] = engine.ChordStep{On: true, Length: 4, Chord: theory.MustParseChord("G7")}
-		p.ChordSteps[12] = engine.ChordStep{On: true, Length: 4, Chord: theory.MustParseChord("Cmaj7/E")}
+		p.ChordSteps[8] = engine.ChordStep{On: true, Length: 4}
+		p.ChordSteps[12] = engine.ChordStep{On: true, Length: 4}
+		p.SetStepChordAllBars(8, theory.MustParseChord("G7"))
+		p.SetStepChordAllBars(12, theory.MustParseChord("Cmaj7/E"))
 		p.Bass = [engine.StepsPerBar]engine.BassStep{}
 		p.Bass[0] = engine.BassStep{On: true, Degree: 3}
 		p.Bass[4] = engine.BassStep{On: true, Degree: 5}

@@ -147,8 +147,14 @@ func buildBody(win fyne.Window, e *engine.Engine, trLabel *widget.Label) (conten
 			case <-done:
 				return
 			case <-t.C:
-				step := e.CurrentStep()
-				fyne.Do(func() { grid.setStep(step) })
+				step, bar := e.CurrentStep(), e.CurrentBar()
+				if step < 0 {
+					bar = -1
+				}
+				fyne.Do(func() {
+					grid.setStep(step)
+					grid.followBar(bar)
+				})
 			}
 		}
 	}()

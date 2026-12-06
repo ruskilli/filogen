@@ -31,32 +31,52 @@ func (s BassStep) noteOffset(c theory.Chord) int {
 // (or the next bar's, when Push is set, for anticipations) and holds it for
 // Length steps, then releases. A later trigger always cuts the previous chord.
 //
-// Chord is optional. When Chord.Symbol is not empty the step plays that chord
-// instead, in every bar (Push is then ignored and cleared by sanitize); an
-// empty Chord means "the bar's chord". Several active steps with their own
-// chords give several chords per bar. The chord that sounds at a step is
-// resolved in one place, Pattern.stepChord, which is also where a planned
-// per-step chromatic shift (planing) will be applied.
+// The rhythm (On, Length, Push, Strum) is shared by all bars. Which chord a
+// trigger plays is per bar: Pattern.StepChords may give the step its own chord
+// in a bar (in place of the bar's chord and of a push). Several active steps
+// with their own chords give several chords in one bar, and bars may differ
+// ("Cmaj7 | Dm7 G7 | Em7 | Am7"). The chord that sounds at a step is resolved
+// in one place, Pattern.stepChord, which is also where a planned per-step
+// chromatic shift (planing) will be applied.
 type ChordStep struct {
 	On     bool
 	Length int  // hold time in 16th steps, 1..MaxChordLength
 	Push   bool // play the next bar's chord instead of this bar's
 	Strum  int  // onset delay between successive notes in ms, 0..MaxStrumMs
-	Chord  theory.Chord
 }
 
-// HasChord reports whether the step carries its own chord.
-func (s ChordStep) HasChord() bool { return s.Chord.Symbol != "" }
-
-// stepChord returns the chord played by the active step cs in bar.
-func (p *Pattern) stepChord(bar int, cs ChordStep) theory.Chord {
-	switch {
-	case cs.HasChord():
-		return cs.Chord
-	case cs.Push:
+// stepChord returns the chord played by the active step in bar.
+func (p *Pattern) stepChord(bar, step int) theory.Chord {
+	switch own := p.StepChords[bar][step]; {
+	case own.Symbol != "":
+		return own
+	case p.ChordSteps[step].Push:
 		return p.Progression[(bar+1)%BarsPerLoop]
 	}
 	return p.Progression[bar]
+}
+
+// StepChord returns the own chord of step in bar, and whether it has one. A
+// step that is off has none.
+func (p *Pattern) StepChord(bar, step int) (theory.Chord, bool) {
+	c := p.StepChords[bar][step]
+	return c, p.ChordSteps[step].On && c.Symbol != ""
+}
+
+// SetStepChord gives step its own chord in bar only (a zero chord clears it).
+// A push step loses its push: a chord and a push exclude each other.
+func (p *Pattern) SetStepChord(bar, step int, c theory.Chord) {
+	p.StepChords[bar][step] = c
+	if c.Symbol != "" {
+		p.ChordSteps[step].Push = false
+	}
+}
+
+// SetStepChordAllBars gives step the same own chord in every bar.
+func (p *Pattern) SetStepChordAllBars(step int, c theory.Chord) {
+	for bar := range p.StepChords {
+		p.SetStepChord(bar, step, c)
+	}
 }
 
 // ChordAt returns the chord sounding at step of bar: that of the latest
@@ -65,8 +85,8 @@ func (p *Pattern) stepChord(bar int, cs ChordStep) theory.Chord {
 func (p *Pattern) ChordAt(bar, step int) theory.Chord {
 	bar = ((bar % BarsPerLoop) + BarsPerLoop) % BarsPerLoop
 	for j := min(step, StepsPerBar-1); j >= 0; j-- {
-		if cs := p.ChordSteps[j]; cs.On {
-			return p.stepChord(bar, cs)
+		if p.ChordSteps[j].On {
+			return p.stepChord(bar, j)
 		}
 	}
 	return p.Progression[bar]
@@ -84,8 +104,11 @@ type Pattern struct {
 	Kick, Snare, Hat [StepsPerBar]bool
 	Bass             [StepsPerBar]BassStep
 	ChordSteps       [StepsPerBar]ChordStep
-	Progression      [BarsPerLoop]theory.Chord
-	Transpose        int // semitones applied to chords and bass, -12..12
+	// StepChords are the own chords of chord steps per bar and step; the
+	// zero chord means "the bar's chord" (see ChordStep).
+	StepChords  [BarsPerLoop][StepsPerBar]theory.Chord
+	Progression [BarsPerLoop]theory.Chord
+	Transpose   int // semitones applied to chords and bass, -12..12
 }
 
 // DefaultPattern returns a boom-bap groove over Dm9 - G13 - Cmaj9/E - A7#5
@@ -125,10 +148,13 @@ func (p *Pattern) sanitize() {
 		s := &p.ChordSteps[i]
 		s.Length = int(clamp(float64(s.Length), 1, MaxChordLength))
 		s.Strum = int(clamp(float64(s.Strum), 0, MaxStrumMs))
-		if s.On && s.HasChord() {
-			s.Chord, s.Push = s.Chord.Sanitized(), false
-		} else {
-			s.Chord = theory.Chord{}
+		for bar := range p.StepChords {
+			c := &p.StepChords[bar][i]
+			if s.On && c.Symbol != "" {
+				*c, s.Push = c.Sanitized(), false
+			} else {
+				*c = theory.Chord{}
+			}
 		}
 	}
 }
