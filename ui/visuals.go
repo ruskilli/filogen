@@ -9,6 +9,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/widget"
 
 	"github.com/ruskilli/filogen/engine"
 )
@@ -97,6 +98,26 @@ type visuals struct {
 	banner   *clipBanner
 	grText   *canvas.Text
 
+	// Layout (vispane.go): the meter bank's two strips, the panels and the
+	// collapsible pane around them.
+	meterPlot, meterFoot *fyne.Container
+	meterLabels          []*canvas.Text
+	meters               *visPanel
+	row                  *fyne.Container
+	paneTitle            *canvas.Text
+	bar                  *tapBar
+	led                  *canvas.Rectangle
+	body                 *fyne.Container
+	pane                 *fyne.Container
+	shown                bool
+
+	// ticker state: tickStop stops the running poll; tickFast says whether it
+	// is the full-rate visual refresh (expanded) or the slow clip poll.
+	running  bool
+	tickStop func()
+	tickFast bool
+	unsub    func()
+
 	frames    [scopeFetch][2]float32
 	lastClips uint64
 	lastOver  time.Time
@@ -106,13 +127,9 @@ type visuals struct {
 }
 
 func newVisuals(e *engine.Engine) *visuals {
-	v := &visuals{e: e}
+	v := &visuals{e: e, shown: showVisuals.shown}
 	v.strip = newLevelMeter(true)
 	v.masterV = newLevelMeter(false)
-	for _, b := range e.Meters().Buses {
-		v.buses = append(v.buses, newLevelMeter(false))
-		v.busNames = append(v.busNames, b.Name)
-	}
 	v.scope = newScopeView()
 	v.spectrum = newSpectrumView()
 	v.banner = newClipBanner(func() {
@@ -120,6 +137,7 @@ func newVisuals(e *engine.Engine) *visuals {
 		v.update(time.Now())
 	})
 	v.grText = monoText("", 13, colTextDim)
+	v.buildMeters()
 	v.update(time.Now())
 	return v
 }
@@ -137,24 +155,101 @@ func (v *visuals) transportStrip() fyne.CanvasObject {
 	)
 }
 
-// card is the scope + spectrum + bus meters block.
-func (v *visuals) card() fyne.CanvasObject {
-	cols := []fyne.CanvasObject{v.column("MST", v.masterV)}
-	for i, b := range v.buses {
-		name := upper(v.busNames[i])
-		if len(name) > 3 {
-			name = name[:3]
-		}
-		cols = append(cols, v.column(name, b))
+// abbrev shortens a bus name for a meter label; wider banks get shorter
+// labels.
+func abbrev(name string, strips int) string {
+	n := 3
+	if strips > 10 {
+		n = 2
 	}
-	meters := container.NewHBox(cols...)
-	views := container.NewGridWithColumns(2, v.scope.obj, v.spectrum.obj)
-	return container.NewBorder(nil, nil, nil, meters, views)
+	name = upper(name)
+	if len(name) > n {
+		name = name[:n]
+	}
+	return name
 }
 
-func (v *visuals) column(label string, m *levelMeter) fyne.CanvasObject {
-	return container.NewBorder(nil, container.NewCenter(monoText(label, 10, colText)), nil, nil,
-		container.NewGridWrap(fyne.NewSize(34, 150), m.obj))
+// buildMeters (re)creates the bus meters from the engine's bus names and
+// fills the meter panel's plot and footer strips, one equal-width column per
+// strip (master first).
+func (v *visuals) buildMeters() {
+	names := []string{}
+	for _, b := range v.e.Meters().Buses {
+		names = append(names, b.Name)
+	}
+	v.busNames = names
+	v.buses = nil
+	plots := []fyne.CanvasObject{v.masterV.obj}
+	for range names {
+		m := newLevelMeter(false)
+		v.buses = append(v.buses, m)
+		plots = append(plots, m.obj)
+	}
+	n := len(plots)
+	v.meterLabels = nil
+	foot := []fyne.CanvasObject{}
+	for i := 0; i < n; i++ {
+		name := "MST"
+		if i > 0 {
+			name = abbrev(names[i-1], n)
+		}
+		t := monoText(name, 10, colText)
+		v.meterLabels = append(v.meterLabels, t)
+		foot = append(foot, container.NewCenter(t))
+	}
+	if v.meters == nil {
+		v.meterPlot = container.New(columnsLayout{meterGap}, plots...)
+		v.meterFoot = container.New(columnsLayout{meterGap}, foot...)
+		v.meters = newPanel("LEVELS", nil, v.meterPlot, v.meterFoot)
+		return
+	}
+	v.meterPlot.Objects, v.meterFoot.Objects = plots, foot
+	v.meterPlot.Refresh()
+	v.meterFoot.Refresh()
+	if v.row != nil {
+		v.row.Refresh()
+	}
+}
+
+// card is the collapsible Visuals pane: a header bar (toggle, clip LED) over
+// the scope, spectrum and meter panels.
+func (v *visuals) card() fyne.CanvasObject {
+	v.row = container.New(rowLayout{func() int { return len(v.buses) + 1 }},
+		v.scope.obj, v.spectrum.obj, v.meters.obj)
+	v.paneTitle = monoText("", 13, colWhite)
+	v.paneTitle.TextStyle = fyne.TextStyle{Bold: true}
+	v.led = canvas.NewRectangle(mix(colBG, colRed, 0.12))
+	v.led.CornerRadius = 2
+	led := container.NewGridWrap(fyne.NewSize(18, 8), v.led)
+	v.bar = newTapBar(container.NewBorder(nil, nil, v.paneTitle, container.NewCenter(led), nil), func() {
+		showVisuals.set(!showVisuals.shown)
+	})
+	v.body = container.NewPadded(v.row)
+	v.pane = container.NewVBox(v.bar, v.body)
+	v.applyShown()
+	return widget.NewCard("", "", v.pane)
+}
+
+// applyShown shows or hides the body per showVisuals and switches the ticker
+// between the full-rate refresh and the slow clip poll.
+func (v *visuals) applyShown() {
+	v.shown = showVisuals.shown
+	if v.paneTitle != nil {
+		if v.shown {
+			v.paneTitle.Text = "\u25be Visuals"
+			v.body.Show()
+		} else {
+			v.paneTitle.Text = "\u25b8 Visuals"
+			v.body.Hide()
+		}
+		v.paneTitle.Refresh()
+		v.pane.Refresh()
+	}
+	if v.shown {
+		v.wasQuiet = false // repaint what was skipped while collapsed
+		v.update(time.Now())
+	}
+	v.retick()
 }
 
 func upper(s string) string {
@@ -167,11 +262,53 @@ func upper(s string) string {
 	return string(b)
 }
 
-// start polls the engine until the returned stop function is called.
+// collapsedInterval is the slow poll that keeps the clip indicators alive
+// while the pane is collapsed.
+const collapsedInterval = 250 * time.Millisecond
+
+// start polls the engine until the returned stop function is called: at the
+// full rate while the pane is expanded, and only a slow clip poll (no FFT,
+// no scope, no plot painting) while collapsed.
 func (v *visuals) start() (stop func()) {
+	v.running = true
+	v.unsub = showVisuals.onChange(v.applyShown)
+	v.retick()
+	return func() {
+		if !v.running {
+			return
+		}
+		v.running = false
+		v.unsub()
+		v.stopTick()
+	}
+}
+
+func (v *visuals) stopTick() {
+	if v.tickStop != nil {
+		v.tickStop()
+		v.tickStop = nil
+	}
+}
+
+// retick restarts the poll at the rate the current state calls for.
+func (v *visuals) retick() {
+	v.stopTick()
+	if !v.running {
+		return
+	}
+	v.tickFast = v.shown
+	iv := visualsInterval
+	if !v.shown {
+		iv = collapsedInterval
+	}
+	v.tickStop = tickEvery(iv, func() { v.update(time.Now()) })
+}
+
+// tickEvery calls fn on the UI goroutine every d until the returned stop.
+func tickEvery(d time.Duration, fn func()) (stop func()) {
 	done := make(chan struct{})
 	go func() {
-		t := time.NewTicker(visualsInterval)
+		t := time.NewTicker(d)
 		defer t.Stop()
 		for {
 			select {
@@ -182,7 +319,7 @@ func (v *visuals) start() (stop func()) {
 					select {
 					case <-done:
 					default:
-						v.update(time.Now())
+						fn()
 					}
 				})
 			}
@@ -196,6 +333,9 @@ func (v *visuals) start() (stop func()) {
 		}
 	}
 }
+
+// fastTicking reports whether the full-rate visual refresh is running.
+func (v *visuals) fastTicking() bool { return v.tickStop != nil && v.tickFast }
 
 // quiet reports whether nothing on screen is moving: no signal anywhere.
 func quiet(s engine.MeterSnapshot) bool {
@@ -214,37 +354,42 @@ func quiet(s engine.MeterSnapshot) bool {
 }
 
 // update reads the engine and repaints. It must run on the UI goroutine.
+// Collapsed, it only refreshes the clip indicators.
 func (v *visuals) update(now time.Time) {
+	if !v.shown {
+		v.light(v.e.MetersAt(now), now)
+		return
+	}
 	v.apply(v.e.MetersAt(now), now)
 }
 
-// apply repaints from snap and the engine's scope ring.
-func (v *visuals) apply(snap engine.MeterSnapshot, now time.Time) {
+// trackClip notes new overs and reports whether one happened recently.
+func (v *visuals) trackClip(snap engine.MeterSnapshot, now time.Time) bool {
 	if snap.ClipCount != v.lastClips {
 		v.lastClips = snap.ClipCount
 		v.lastOver = now
 	}
-	n := v.e.Scope(v.frames[:])
-	recent := !v.lastOver.IsZero() && now.Sub(v.lastOver) < overBlinkFor
-	st := bannerStateFor(snap.Clipped, recent)
-	idle := quiet(snap) && v.spectrum.settled() && st == v.banner.state && st != bannerBlinking
-	if idle && v.wasQuiet {
-		return
-	}
-	v.wasQuiet = idle
-	v.redraws++
+	return !v.lastOver.IsZero() && now.Sub(v.lastOver) < overBlinkFor
+}
 
+// headline updates the always-visible indicators: transport meter, clip
+// banner, pane LED and the gain-reduction readout.
+func (v *visuals) headline(snap engine.MeterSnapshot, recent bool, now time.Time) {
 	v.strip.set(snap.MasterPre, snap.Clipped, now)
-	v.masterV.set(snap.MasterPre, snap.Clipped, now)
-	for i, m := range v.buses {
-		if i < len(snap.Buses) {
-			m.set(snap.Buses[i].Level, false, now)
+	v.banner.set(snap.Clipped, recent, snap.ClipPeakDB, now)
+	if v.led != nil {
+		led := mix(colBG, colRed, 0.12)
+		switch bannerStateFor(snap.Clipped, recent) {
+		case bannerBlinking:
+			led = colOver
+		case bannerLatched:
+			led = mix(colBG, colRed, 0.5)
+		}
+		if v.led.FillColor != led {
+			v.led.FillColor = led
+			v.led.Refresh()
 		}
 	}
-	v.banner.set(snap.Clipped, recent, snap.ClipPeakDB, now)
-	v.scope.set(v.frames[:n])
-	v.spectrum.set(v.frames[:n], now)
-
 	gr := snap.GainReductionDB
 	v.grText.Text = fmt.Sprintf("GR %5.1f dB", gr)
 	switch {
@@ -256,4 +401,65 @@ func (v *visuals) apply(snap engine.MeterSnapshot, now time.Time) {
 		v.grText.Color = colTextDim
 	}
 	v.grText.Refresh()
+}
+
+// light is the collapsed-pane refresh: indicators only.
+func (v *visuals) light(snap engine.MeterSnapshot, now time.Time) {
+	v.headline(snap, v.trackClip(snap, now), now)
+}
+
+// busChannel maps bus i to its mute/solo channel: bus i meters instrument i,
+// which is channel i (the channels gridRowChannel names are 0..4 in the
+// same order).
+func busChannel(i int) int { return i }
+
+// syncBuses rebuilds the meters when the bus count changed and dims the
+// strips of silent channels. It reports whether anything changed.
+func (v *visuals) syncBuses(snap engine.MeterSnapshot) (changed bool) {
+	if len(snap.Buses) != len(v.buses) {
+		v.buildMeters()
+		changed = true
+	}
+	for i, m := range v.buses {
+		dim := !v.e.ChannelAudible(busChannel(i))
+		if m.dim != dim {
+			changed = true
+		}
+		m.SetDim(dim)
+		if i+1 < len(v.meterLabels) {
+			col := colText
+			if dim {
+				col = colTextDim
+			}
+			if v.meterLabels[i+1].Color != col {
+				v.meterLabels[i+1].Color = col
+				v.meterLabels[i+1].Refresh()
+			}
+		}
+	}
+	return changed
+}
+
+// apply repaints from snap and the engine's scope ring.
+func (v *visuals) apply(snap engine.MeterSnapshot, now time.Time) {
+	recent := v.trackClip(snap, now)
+	st := bannerStateFor(snap.Clipped, recent)
+	dimChanged := v.syncBuses(snap)
+	idle := quiet(snap) && v.spectrum.settled() && st == v.banner.state && st != bannerBlinking && !dimChanged
+	if idle && v.wasQuiet {
+		return
+	}
+	v.wasQuiet = idle
+	v.redraws++
+
+	n := v.e.Scope(v.frames[:])
+	v.masterV.set(snap.MasterPre, snap.Clipped, now)
+	for i, m := range v.buses {
+		if i < len(snap.Buses) {
+			m.set(snap.Buses[i].Level, false, now)
+		}
+	}
+	v.headline(snap, recent, now)
+	v.scope.set(v.frames[:n])
+	v.spectrum.set(v.frames[:n], now)
 }

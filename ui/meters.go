@@ -32,6 +32,7 @@ type levelMeter struct {
 	buf        rasterBuf
 
 	lv        engine.Level
+	dim       bool // the channel is effectively silent (muted, or not soloed)
 	latched   bool
 	lastClips uint64
 	lastClip  time.Time
@@ -57,16 +58,53 @@ func (m *levelMeter) set(lv engine.Level, latched bool, now time.Time) {
 	m.obj.Refresh()
 }
 
-func segColor(lo float64) color.RGBA {
+// scaleColor is the colour scale shared by the meters and the spectrum:
+// green, through yellow, to red at 0 dBFS and bright red above.
+func scaleColor(db float64) color.RGBA {
 	switch {
-	case lo >= 0:
+	case db >= 0:
 		return colOver
-	case lo >= -3:
-		return colRed
-	case lo >= -12:
-		return colYellow
+	case db < -24:
+		return colGreen
+	case db < -9:
+		return mix(colGreen, colYellow, (db+24)/15)
 	}
-	return colGreen
+	return mix(colYellow, colRed, (db+9)/9)
+}
+
+// holdColor is the peak-hold tick colour, shared by the meters and the
+// spectrum caps.
+func holdColor(db float64) color.RGBA { return mix(scaleColor(db), colWhite, 0.4) }
+
+// holdThick is the peak-hold tick thickness for a plot length in pixels.
+func holdThick(length int) int { return max(2, length/70) }
+
+func segColor(lo float64) color.RGBA { return scaleColor(lo) }
+
+// SetDim dims the meter (a silent channel) and repaints when it changed.
+func (m *levelMeter) SetDim(dim bool) {
+	if m.dim != dim {
+		m.dim = dim
+		m.obj.Refresh()
+	}
+}
+
+// frameBorder outlines a plot with a 1px grid-coloured frame.
+func frameBorder(img *image.RGBA) {
+	b := img.Rect
+	fillRect(img, b.Min.X, b.Min.Y, b.Max.X, b.Min.Y+1, colGrid)
+	fillRect(img, b.Min.X, b.Max.Y-1, b.Max.X, b.Max.Y, colGrid)
+	fillRect(img, b.Min.X, b.Min.Y, b.Min.X+1, b.Max.Y, colGrid)
+	fillRect(img, b.Max.X-1, b.Min.Y, b.Max.X, b.Max.Y, colGrid)
+}
+
+// dimImage fades img towards the background.
+func dimImage(img *image.RGBA) {
+	for i := 0; i+3 < len(img.Pix); i += 4 {
+		img.Pix[i] = uint8((int(img.Pix[i])*35 + int(colBG.R)*65) / 100)
+		img.Pix[i+1] = uint8((int(img.Pix[i+1])*35 + int(colBG.G)*65) / 100)
+		img.Pix[i+2] = uint8((int(img.Pix[i+2])*35 + int(colBG.B)*65) / 100)
+	}
 }
 
 func (m *levelMeter) draw(w, h int) image.Image {
@@ -118,7 +156,7 @@ func (m *levelMeter) draw(w, h int) image.Image {
 		}
 		if ch.HoldDB > meterMinDB {
 			p := pos(ch.HoldDB)
-			paint(p, p+max(2, length/70), c0, c1, mix(segColor(ch.HoldDB-meterSegDB), colWhite, 0.4))
+			paint(p, p+holdThick(length), c0, c1, holdColor(ch.HoldDB))
 		}
 	}
 	// Clip LED: bright while overs are fresh, dark red once only latched.
@@ -130,6 +168,12 @@ func (m *levelMeter) draw(w, h int) image.Image {
 		ledCol = mix(colBG, colRed, 0.5)
 	}
 	paint(length+2, along, gap, cross-gap, ledCol)
+	if m.dim {
+		dimImage(img)
+	}
+	if !m.horizontal {
+		frameBorder(img)
+	}
 	return img
 }
 

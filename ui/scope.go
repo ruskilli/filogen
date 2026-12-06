@@ -6,7 +6,6 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
-	"fyne.io/fyne/v2/container"
 )
 
 var (
@@ -20,6 +19,8 @@ var (
 // that reach the limiter ceiling are drawn red.
 type scopeView struct {
 	obj     fyne.CanvasObject
+	panel   *visPanel
+	toggle  *chip // L/R overlay
 	raster  *canvas.Raster
 	buf     rasterBuf
 	overlay bool
@@ -33,13 +34,13 @@ type scopeView struct {
 func newScopeView() *scopeView {
 	s := &scopeView{}
 	s.raster = canvas.NewRaster(s.draw)
-	s.raster.SetMinSize(fyne.NewSize(240, 150))
-	toggle := newCheck("L/R overlay", func(on bool) {
+	s.raster.SetMinSize(fyne.NewSize(panelMinPlotW, panelPlotH))
+	s.toggle = newChip("L/R", func(on bool) {
 		s.overlay = on
 		s.raster.Refresh()
 	})
-	label := monoText("SCOPE", 10, colText)
-	s.obj = container.NewBorder(container.NewHBox(label, toggle), nil, nil, nil, s.raster)
+	s.panel = newPanel("SCOPE", s.toggle, s.raster, nil)
+	s.obj = s.panel.obj
 	return s
 }
 
@@ -77,6 +78,7 @@ func (s *scopeView) draw(w, h int) image.Image {
 	}
 	fillRect(img, 0, mid, w, mid+1, mix(colGrid, colText, 0.45))
 	if s.n < scopeWindow {
+		frameBorder(img)
 		return img
 	}
 	if s.overlay {
@@ -85,6 +87,7 @@ func (s *scopeView) draw(w, h int) image.Image {
 	} else {
 		s.trace(img, s.mid[:], colScopeMid, w, h)
 	}
+	frameBorder(img)
 	return img
 }
 
