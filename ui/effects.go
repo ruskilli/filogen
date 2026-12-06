@@ -43,7 +43,7 @@ func newChainEditor(e *engine.Engine, t engine.ChainTarget) *chainEditor {
 		c.add(typ)
 		add.ClearSelected()
 	}
-	c.obj = container.NewVBox(c.slots, add)
+	c.obj = container.NewVBox(c.slots, newPresetBar(c).obj, add)
 	c.refresh()
 	return c
 }
