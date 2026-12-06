@@ -82,7 +82,7 @@ func TestResolveExportFormat(t *testing.T) {
 func TestExportTo(t *testing.T) {
 	e := engine.New()
 	var buf bytes.Buffer
-	if err := exportTo(&buf, "x.pcm", export.WAV, 1, e); err != nil {
+	if err := exportTo(&buf, "x.pcm", export.WAV, 1, engine.RenderOptions{}, e); err != nil {
 		t.Fatal(err)
 	}
 	want := len(e.RenderBars(1)) * 4
@@ -90,7 +90,7 @@ func TestExportTo(t *testing.T) {
 		t.Fatalf("pcm bytes = %d, want %d", buf.Len(), want)
 	}
 	buf.Reset()
-	if err := exportTo(&buf, "x.ogg", export.WAV, 1, e); err == nil || buf.Len() != 0 {
+	if err := exportTo(&buf, "x.ogg", export.WAV, 1, engine.RenderOptions{}, e); err == nil || buf.Len() != 0 {
 		t.Fatalf("expected error and no output, got %v, %d bytes", err, buf.Len())
 	}
 }
