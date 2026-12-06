@@ -23,8 +23,6 @@ func TestSetParamsClampsEachFieldToItsRange(t *testing.T) {
 		{"Chords.Cutoff", func(p *Params, v float64) { p.Chords.Cutoff = v }, func(p Params) float64 { return p.Chords.Cutoff }, 100, 12000},
 		{"Chords.Attack", func(p *Params, v float64) { p.Chords.Attack = v }, func(p Params) float64 { return p.Chords.Attack }, 0.001, 3},
 		{"Chords.Release", func(p *Params, v float64) { p.Chords.Release = v }, func(p Params) float64 { return p.Chords.Release }, 0.01, 4},
-		{"FX.Tone", func(p *Params, v float64) { p.FX.Tone = v }, func(p Params) float64 { return p.FX.Tone }, 0, 1},
-		{"FX.Saturation", func(p *Params, v float64) { p.FX.Saturation = v }, func(p Params) float64 { return p.FX.Saturation }, 0, 1},
 	}
 	e := New()
 	for _, f := range fields {
@@ -56,7 +54,6 @@ func extremeParams(v float64) Params {
 	p.Bass = BassParams{Waveform: Waveform(99), Cutoff: v, Resonance: v, EnvAmount: v,
 		Decay: v, Level: v, Glide: v}
 	p.Chords = ChordParams{Mode: ChordMode(99), Cutoff: v, Attack: v, Release: v, Level: v}
-	p.FX = FXParams{WowFlutter: v, Tone: v, Crush: v, Vinyl: v, Saturation: v}
 	return p
 }
 

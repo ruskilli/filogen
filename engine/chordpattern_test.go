@@ -10,8 +10,8 @@ func chordOnlyEngine(pat Pattern) *Engine {
 	pat.Kick, pat.Snare, pat.Hat = [StepsPerBar]bool{}, [StepsPerBar]bool{}, [StepsPerBar]bool{}
 	pat.Bass = [StepsPerBar]BassStep{}
 	e := New()
+	_ = e.SetChain(Master, nil)
 	e.UpdateParams(func(p *Params) {
-		p.FX = FXParams{Tone: 1}
 		p.Chords.Release = 0.05
 	})
 	e.SetPattern(pat)

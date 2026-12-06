@@ -85,9 +85,6 @@ func measure(frames [][2]float32) (peak, rms, dc float64) {
 	return peak, math.Sqrt(sq / n), sum / n
 }
 
-// dryFX is the FX chain with every effect off (tone fully open).
-var dryFX = engine.FXParams{Tone: 1}
-
 func framesPerBar(bpm float64) int {
 	return int(float64(engine.StepsPerBar) * 60 / bpm / 4 * engine.SampleRate)
 }
@@ -103,10 +100,9 @@ func fadeOut(f [][2]float32) [][2]float32 {
 	return f
 }
 
-// solo returns params with only the named instrument audible and FX dry.
+// solo returns params with only the named instrument audible (render it on a dry engine).
 func solo(inst string) engine.Params {
 	p := engine.DefaultParams()
-	p.FX = dryFX
 	p.Drums = engine.DrumParams{}
 	p.Bass.Level = 0
 	p.Chords.Level = 0
@@ -127,12 +123,20 @@ func solo(inst string) engine.Params {
 	return p
 }
 
+// newEngine returns a playing engine with every effect chain empty (dry).
 func newEngine(p engine.Params, pat engine.Pattern) *engine.Engine {
 	e := engine.New()
+	must(e.SetChain(engine.Master, nil))
 	e.SetParams(p)
 	e.SetPattern(pat)
 	e.Play()
 	return e
+}
+
+func must(err error) {
+	if err != nil {
+		panic(err)
+	}
 }
 
 func renderBars(p engine.Params, pat engine.Pattern, bars int) [][2]float32 {
@@ -261,16 +265,49 @@ func compSolo() [][2]float32 {
 	return renderBars(solo("chords"), compPattern(), 4)
 }
 
-func mix(fx engine.FXParams) func() [][2]float32 {
+// chains maps targets to the effect chains of a render.
+type chains map[engine.ChainTarget]engine.ChainSpec
+
+// mix renders the default song for bars bars with the given chains installed
+// on an otherwise dry engine.
+func mix(bars int, c chains) func() [][2]float32 {
 	return func() [][2]float32 {
-		p := engine.DefaultParams()
-		p.FX = fx
-		return renderBars(p, engine.DefaultPattern(), 4)
+		e := newEngine(engine.DefaultParams(), engine.DefaultPattern())
+		for t, spec := range c {
+			must(e.SetChain(t, spec))
+		}
+		return fadeOut(e.Render(bars * framesPerBar(e.Params().Tempo)))
+	}
+}
+
+// lofiMaster is the default master chain: today's lo-fi sound.
+func lofiMaster() chains { return chains{engine.Master: engine.DefaultMasterChain()} }
+
+func fx(typ string, params map[string]float64) engine.EffectSpec {
+	return engine.EffectSpec{Type: typ, Params: params}
+}
+
+// textureSolo renders seconds of silence (empty pattern) through one texture
+// on the master chain.
+func textureSolo(seconds int, spec ...engine.EffectSpec) func() [][2]float32 {
+	return func() [][2]float32 {
+		e := newEngine(engine.DefaultParams(), engine.Pattern{})
+		must(e.SetChain(engine.Master, spec))
+		return fadeOut(e.Render(seconds * engine.SampleRate))
 	}
 }
 
 func jobs() []job {
-	heavy := engine.FXParams{WowFlutter: 0.9, Tone: 0.2, Crush: 0.7, Vinyl: 0.8, Saturation: 0.6}
+	heavy := engine.ChainSpec{
+		fx("tape", map[string]float64{"wow": 0.9, "flutter": 0.5, "saturation": 0.5, "tone": 0.6, "hiss": 0.3}),
+		fx("crush", map[string]float64{"bits": 8, "downsample": 8}),
+		fx("tone", map[string]float64{"cutoff": 1500}),
+		fx("saturation", map[string]float64{"drive": 0.6}),
+		fx("vinyl", map[string]float64{"crackle": 0.8, "dust": 0.5, "hiss": 0.8}),
+	}
+	rainWind := append(engine.DefaultMasterChain(),
+		fx("rain", map[string]float64{"density": 0.5, "intensity": 0.5, "brightness": 0.5, "mix": 0.5}),
+		fx("wind", map[string]float64{"strength": 0.5, "gustiness": 0.6, "pitch": 500, "mix": 0.5}))
 	return []job{
 		{"01-kick.wav", oneShot("kick")},
 		{"02-snare.wav", oneShot("snare")},
@@ -283,14 +320,22 @@ func jobs() []job {
 		{"09-bass-saw-filter-sweep.wav", bassSweep},
 		{"10-chords-pad.wav", chordsMode(engine.ChordPad)},
 		{"11-chords-keys.wav", chordsMode(engine.ChordKeys)},
-		{"12-mix-dry.wav", mix(dryFX)},
-		{"13-mix-lofi.wav", mix(engine.DefaultParams().FX)},
-		{"14-mix-lofi-heavy.wav", mix(heavy)},
+		{"12-mix-dry.wav", mix(4, nil)},
+		{"13-mix-lofi.wav", mix(4, lofiMaster())},
+		{"14-mix-lofi-heavy.wav", mix(4, chains{engine.Master: heavy})},
 		{"15-chords-voicing-tour.wav", voicingTour},
 		{"16-chords-comp-pattern.wav", compSolo},
-		{"17-mix-new-default.wav", mix(engine.DefaultParams().FX)},
+		{"17-mix-new-default.wav", mix(4, lofiMaster())},
 		{"18-swing16-tour.wav", swingTour(engine.Swing16)},
 		{"19-swing8-tour.wav", swingTour(engine.Swing8)},
 		{"20-metronome.wav", metronomeSolo},
+		{"21-fx-tape-drums.wav", mix(4, chains{engine.Drums: {
+			fx("tape", map[string]float64{"wow": 0.7, "flutter": 0.5, "saturation": 0.6, "tone": 0.5, "hiss": 0.2}),
+		}})},
+		{"22-fx-telephone-chords.wav", mix(4, chains{engine.Chords: {fx("telephone", nil)}})},
+		{"23-fx-rain.wav", textureSolo(8, fx("rain", map[string]float64{"mix": 1}))},
+		{"24-fx-wind.wav", textureSolo(8, fx("wind", map[string]float64{"mix": 1}))},
+		{"25-fx-vinyl.wav", textureSolo(8, fx("vinyl", map[string]float64{"crackle": 0.5, "dust": 0.4, "hiss": 0.5, "rumble": 0.3, "mix": 1}))},
+		{"26-mix-rain-wind.wav", mix(4, chains{engine.Master: rainWind})},
 	}
 }

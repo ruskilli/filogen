@@ -21,7 +21,6 @@ type Params struct {
 	Drums     DrumParams
 	Bass      BassParams
 	Chords    ChordParams
-	FX        FXParams
 }
 
 // DefaultParams returns the default lo-fi sound.
@@ -35,7 +34,6 @@ func DefaultParams() Params {
 		Bass: BassParams{Waveform: Saw, Cutoff: 420, Resonance: 0.25, EnvAmount: 0.4,
 			Decay: 0.3, Level: 0.7, Glide: 0.02},
 		Chords: ChordDefaults(ChordKeys),
-		FX:     FXParams{WowFlutter: 0.35, Tone: 0.55, Crush: 0.2, Vinyl: 0.3, Saturation: 0.25},
 	}
 }
 
@@ -62,17 +60,11 @@ func (p *Params) sanitize() {
 	c.Attack = clamp(c.Attack, 0.001, 3)
 	c.Release = clamp(c.Release, 0.01, 4)
 	c.Level = clamp(c.Level, 0, 1)
-	f := &p.FX
-	f.WowFlutter = clamp(f.WowFlutter, 0, 1)
-	f.Tone = clamp(f.Tone, 0, 1)
-	f.Crush = clamp(f.Crush, 0, 1)
-	f.Vinyl = clamp(f.Vinyl, 0, 1)
-	f.Saturation = clamp(f.Saturation, 0, 1)
 }
 
 const chunkFrames = 256
 
-// Engine owns the sequencer, instruments and FX chain. Parameter and pattern
+// Engine owns the sequencer, instruments and effect chains. Parameter and pattern
 // setters, Play, Stop and the status getters are safe to call from any
 // goroutine. Read and Render must be called from a single goroutine at a time.
 type Engine struct {
@@ -97,13 +89,19 @@ type Engine struct {
 	drums       *drums
 	bass        bass
 	chords      chords
-	fx          *fx
+	chainMu     sync.Mutex // guards chainSpecs; never taken on the audio goroutine
+	chainSpecs  [numTargets]ChainSpec
+	chains      [numTargets]atomic.Pointer[Chain]
+	lim         limiter
 	bassGate    int
 	chordGate   int
 	voicings    [BarsPerLoop]theory.Voicing
 	voicedFor   [BarsPerLoop]theory.Chord
 	voiced      bool
 	scratch     [chunkFrames][2]float32
+	instBuf     [numTargets][chunkFrames][2]float32 // Master slot doubles as the mix bus
+	gainBuf     [chunkFrames]float64
+	clickBuf    [chunkFrames]float64
 	pend        [BytesPerFrame]byte
 	pendOff     int
 	pendLen     int
@@ -115,9 +113,12 @@ func New() *Engine {
 		params:  DefaultParams(),
 		pattern: DefaultPattern(),
 		drums:   newDrums(),
-		fx:      newFX(),
+		lim:     newLimiter(),
 	}
 	e.step.Store(-1)
+	if err := e.SetChain(Master, DefaultMasterChain()); err != nil {
+		panic(err)
+	}
 	return e
 }
 
@@ -255,6 +256,11 @@ func (e *Engine) RenderBars(bars int) [][2]float32 {
 	p.Metronome = MetronomeParams{Level: p.Metronome.Level}
 	c.SetParams(p)
 	c.SetPattern(e.Pattern())
+	for t := Master; t < numTargets; t++ {
+		if err := c.SetChain(t, e.Chain(t)); err != nil {
+			panic(err) // the spec was built from live effects
+		}
+	}
 	c.Play()
 	frames := int(float64(bars*StepsPerBar) * 60 / c.params.Tempo / 4 * SampleRate)
 	out := c.Render(frames)
@@ -269,14 +275,14 @@ func (e *Engine) RenderBars(bars int) [][2]float32 {
 
 // RenderMetronomeBars renders only the metronome: one count-in bar followed
 // by the given number of bars, at the current tempo and metronome level, on a
-// private engine with every instrument silent and the FX chain dry. It is the
+// private engine with every instrument silent and every effect chain empty. It is the
 // only offline path that contains the click and exists for auditioning.
 func (e *Engine) RenderMetronomeBars(bars int) [][2]float32 {
 	c := New()
 	p := e.Params()
-	p.FX = FXParams{Tone: 1}
 	p.Metronome.On, p.Metronome.CountIn = true, true
 	c.SetParams(p)
+	_ = c.SetChain(Master, nil)
 	c.SetPattern(Pattern{})
 	c.Play()
 	return c.Render((bars + 1) * int(float64(StepsPerBar)*60/c.params.Tempo/4*SampleRate))
@@ -313,11 +319,12 @@ func (e *Engine) renderChunk(out [][2]float32) {
 
 	e.bass.setParams(p.Bass)
 	e.chords.setParams(p.Chords)
-	e.fx.configure(p.FX)
 
 	const up = 1.0 / (0.005 * SampleRate)
 	const down = 1.0 / (0.3 * SampleRate)
-	for i := range out {
+	n := len(out)
+	active := false
+	for i := 0; i < n; i++ {
 		if e.running {
 			if e.counting.Load() {
 				if _, ok := e.countSeq.tick(p.Tempo, 0, Swing16); ok {
@@ -340,11 +347,14 @@ func (e *Engine) renderChunk(out [][2]float32) {
 		} else {
 			e.gain = math.Max(0, e.gain-down)
 		}
+		// The click bypasses master level and effects: monitor only.
+		e.clickBuf[i] = e.click.next()
+		e.gainBuf[i] = e.gain
 		if e.gain == 0 {
-			c := float32(e.click.next())
-			out[i] = [2]float32{c, c}
+			e.instBuf[Drums][i], e.instBuf[Bass][i], e.instBuf[Chords][i] = [2]float32{}, [2]float32{}, [2]float32{}
 			continue
 		}
+		active = true
 		if e.bassGate > 0 {
 			if e.bassGate--; e.bassGate == 0 {
 				e.bass.noteOff()
@@ -356,11 +366,46 @@ func (e *Engine) renderChunk(out [][2]float32) {
 			}
 		}
 		dl, dr := e.drums.next(p.Drums)
-		b := e.bass.next()
+		bv := e.bass.next()
 		cl, cr := e.chords.next()
-		l, r := e.fx.process((dl+b+cl)*p.Master*e.gain, (dr+b+cr)*p.Master*e.gain)
-		// The click bypasses master level and FX: monitor only.
-		c := e.click.next()
+		e.instBuf[Drums][i] = [2]float32{float32(dl), float32(dr)}
+		e.instBuf[Bass][i] = [2]float32{float32(bv), float32(bv)}
+		e.instBuf[Chords][i] = [2]float32{float32(cl), float32(cr)}
+	}
+	if !active {
+		for i := range out {
+			c := float32(e.clickBuf[i])
+			out[i] = [2]float32{c, c}
+		}
+		return
+	}
+	// Each instrument runs through its own chain, the sum through the master chain.
+	mixBus := e.instBuf[Master][:n]
+	master := float32(p.Master)
+	for i := 0; i < n; i++ {
+		mixBus[i] = [2]float32{}
+	}
+	for t := Drums; t < numTargets; t++ {
+		buf := e.instBuf[t][:n]
+		if c := e.chains[t].Load(); c != nil {
+			c.Process(buf)
+		}
+		for i := range buf {
+			mixBus[i][0] += buf[i][0]
+			mixBus[i][1] += buf[i][1]
+		}
+	}
+	for i := range mixBus {
+		g := master * float32(e.gainBuf[i])
+		mixBus[i][0] *= g
+		mixBus[i][1] *= g
+	}
+	if c := e.chains[Master].Load(); c != nil {
+		c.Process(mixBus)
+	}
+	for i := range mixBus {
+		l, r := e.lim.process(float64(mixBus[i][0]), float64(mixBus[i][1]))
+		c := e.clickBuf[i]
 		out[i] = [2]float32{float32(l + c), float32(r + c)}
 	}
 }

@@ -87,22 +87,6 @@ func drumsPanel(e *engine.Engine) fyne.CanvasObject {
 	)
 }
 
-func fxPanel(e *engine.Engine) fyne.CanvasObject {
-	f := e.Params().FX
-	fxControl := func(name string, init float64, set func(*engine.FXParams, float64)) control {
-		return newControl(name, linearMap(0, 1), init, "%.2f", func(v float64) {
-			e.UpdateParams(func(p *engine.Params) { set(&p.FX, v) })
-		})
-	}
-	return column(
-		fxControl("Wow/flutter", f.WowFlutter, func(p *engine.FXParams, v float64) { p.WowFlutter = v }),
-		fxControl("Tone", f.Tone, func(p *engine.FXParams, v float64) { p.Tone = v }),
-		fxControl("Crush", f.Crush, func(p *engine.FXParams, v float64) { p.Crush = v }),
-		fxControl("Vinyl", f.Vinyl, func(p *engine.FXParams, v float64) { p.Vinyl = v }),
-		fxControl("Saturation", f.Saturation, func(p *engine.FXParams, v float64) { p.Saturation = v }),
-	)
-}
-
 // progressionPanel has one free-text chord entry per bar (with presets in a
 // drop-down) plus a key transpose. Symbols are parsed here, on the UI
 // goroutine; invalid ones show the parse error and are not applied.

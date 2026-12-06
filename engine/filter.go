@@ -13,10 +13,13 @@ type SVF struct {
 
 // Set configures cutoff (Hz) and resonance in [0,1]. Resonance 0 is a
 // Butterworth-like response; 1 is strongly resonant but never self-oscillates.
-func (f *SVF) Set(cutoff, res float64) {
-	cutoff = clamp(cutoff, 20, 0.45*SampleRate)
+func (f *SVF) Set(cutoff, res float64) { f.SetAt(cutoff, res, SampleRate) }
+
+// SetAt is Set for an explicit sample rate.
+func (f *SVF) SetAt(cutoff, res, sampleRate float64) {
+	cutoff = clamp(cutoff, 20, 0.45*sampleRate)
 	res = clamp(res, 0, 1)
-	g := math.Tan(math.Pi * cutoff / SampleRate)
+	g := math.Tan(math.Pi * cutoff / sampleRate)
 	f.k = 1.4 - 1.25*res
 	f.a1 = 1 / (1 + g*(g+f.k))
 	f.a2 = g * f.a1

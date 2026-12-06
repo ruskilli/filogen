@@ -6,12 +6,13 @@ import (
 )
 
 // metroEngine returns a playing engine with an empty pattern (silent
-// instruments), dry FX and the given metronome settings.
+// instruments), no master FX and the given metronome settings.
 func metroEngine(m MetronomeParams) *Engine {
 	e := New()
+	_ = e.SetChain(Master, nil)
 	e.SetPattern(Pattern{})
 	e.UpdateParams(func(p *Params) {
-		p.Tempo, p.Swing, p.FX, p.Metronome = 120, 1, FXParams{Tone: 1}, m
+		p.Tempo, p.Swing, p.Metronome = 120, 1, m
 	})
 	return e
 }

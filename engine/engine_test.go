@@ -119,7 +119,7 @@ func TestReadFillsBufferWithOddSizes(t *testing.T) {
 func TestPatternChangesAreApplied(t *testing.T) {
 	e := New()
 	e.SetPattern(Pattern{}) // empty pattern: no drums, bass or chords
-	e.UpdateParams(func(p *Params) { p.FX.Vinyl = 0 })
+	_ = e.SetChain(Master, nil)
 	e.Play()
 	if peak, _, _ := stats(e.Render(SampleRate)); peak > 1e-3 {
 		t.Fatalf("empty pattern should be silent, peak %v", peak)

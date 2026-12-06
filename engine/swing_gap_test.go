@@ -105,9 +105,10 @@ func TestSwingKnobIsClampedAndGridIsValidated(t *testing.T) {
 
 func TestNaNSwingPlaysStraight(t *testing.T) {
 	e := New()
+	_ = e.SetChain(Master, nil)
 	e.SetPattern(Pattern{})
 	e.UpdateParams(func(p *Params) {
-		p.Tempo, p.Swing, p.FX = 100, math.NaN(), FXParams{Tone: 1}
+		p.Tempo, p.Swing = 100, math.NaN()
 		p.Metronome = MetronomeParams{On: true, Level: 1}
 	})
 	e.Play()

@@ -42,12 +42,12 @@ func newControl(label string, m sliderMap, initial float64, format string, onCha
 	val := widget.NewLabel("")
 	s := widget.NewSlider(0, 1000)
 	s.Step = 1
+	s.SetValue(m.fromValue(initial))
 	s.OnChanged = func(pos float64) {
 		v := m.toValue(pos)
 		val.SetText(fmt.Sprintf(format, v))
 		onChange(v)
 	}
-	s.SetValue(m.fromValue(initial))
 	val.SetText(fmt.Sprintf(format, initial))
 	row := container.New(layout.NewBorderLayout(nil, nil, widget.NewLabel(label), val),
 		widget.NewLabel(label), val, s)

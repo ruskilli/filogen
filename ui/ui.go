@@ -63,7 +63,6 @@ func Build(win fyne.Window, e *engine.Engine) (content fyne.CanvasObject, stop f
 		widget.NewCard("Bass", "", bassPanel(e)),
 		widget.NewCard("Chords", "", chordsPanel(e)),
 		widget.NewCard("Drums", "", drumsPanel(e)),
-		widget.NewCard("Lo-fi FX", "", fxPanel(e)),
 	)
 	body := container.NewVBox(
 		transport,
@@ -71,6 +70,7 @@ func Build(win fyne.Window, e *engine.Engine) (content fyne.CanvasObject, stop f
 		metRow,
 		widget.NewCard("Pattern", "", container.NewVBox(grid.obj, progressionPanel(e))),
 		panels,
+		widget.NewCard("Effects", "", newEffectsPanel(e)),
 	)
 
 	done := make(chan struct{})
