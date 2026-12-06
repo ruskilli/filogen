@@ -3,10 +3,12 @@ package ui
 import (
 	"image/png"
 	"os"
+	"strconv"
 	"testing"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/widget"
 
 	"github.com/ruskilli/filogen/engine"
 	"github.com/ruskilli/filogen/theory"
@@ -50,7 +52,7 @@ func TestBarSelectorSwitchesTheShownChords(t *testing.T) {
 	if g.shownBar() != 1 || g.chordBtn[8].Text != "G7\n8" {
 		t.Fatalf("bar 2: shown %d, step 9 caption %q", g.shownBar(), g.chordBtn[8].Text)
 	}
-	if g.barBtns[1].Importance == g.barBtns[0].Importance {
+	if !g.barBtns[1].selected || g.barBtns[0].selected {
 		t.Fatal("the selected bar is not highlighted")
 	}
 	test.Tap(g.barBtns[2])
@@ -120,22 +122,31 @@ func TestCopyToAllBarsAndClearBar(t *testing.T) {
 			t.Fatalf("bar %d step 9 = %q after copy", bar+1, p.StepChords[bar][8].Symbol)
 		}
 	}
-	// Clear bar 3 only.
+	// Clear bar 3 only, from the step popup.
 	test.Tap(g.barBtns[2])
+	test.Tap(b)
 	var clear *plainButton
-	findButton(g.obj, "Clear bar", &clear)
+	findButton(b.pop.content, "Clear this bar's chords", &clear)
 	if clear == nil {
-		t.Fatal("Clear bar missing")
+		t.Fatal("Clear this bar's chords missing from the popup")
 	}
 	test.Tap(clear)
 	p = e.Pattern()
 	for bar, want := range []string{"G7", "G7", "", "G7"} {
 		if got := p.StepChords[bar][8].Symbol; got != want {
-			t.Fatalf("after Clear bar on bar 3: bar %d step 9 = %q, want %q", bar+1, got, want)
+			t.Fatalf("after clearing bar 3: bar %d step 9 = %q, want %q", bar+1, got, want)
 		}
 	}
 	if !p.ChordSteps[8].On {
-		t.Fatal("Clear bar must keep the rhythm")
+		t.Fatal("clearing a bar must keep the rhythm")
+	}
+	// Right-click on chip 4 clears bar 4 only.
+	test.TapSecondary(g.barBtns[3])
+	p = e.Pattern()
+	for bar, want := range []string{"G7", "G7", "", ""} {
+		if got := p.StepChords[bar][8].Symbol; got != want {
+			t.Fatalf("after chip right-click on bar 4: bar %d step 9 = %q, want %q", bar+1, got, want)
+		}
 	}
 	if g.chordBtn[8].Text != "8" {
 		t.Fatalf("caption %q after clearing", g.chordBtn[8].Text)
@@ -183,10 +194,12 @@ func TestBassHintsUseTheSelectedBarsSoundingChord(t *testing.T) {
 
 func TestSpaceStillTogglesPlayAfterPickingABar(t *testing.T) {
 	win, e, play := newSpaceFixture(t)
-	var bars []*plainButton
-	collect(win.Content(), &bars)
-	var bar2 *plainButton
-	findButton(win.Content(), "Bar 2", &bar2)
+	var chips []*barChip
+	collect(win.Content(), &chips)
+	var bar2 *barChip
+	if len(chips) == engine.BarsPerLoop {
+		bar2 = chips[1]
+	}
 	if bar2 == nil {
 		t.Fatal("bar selector missing")
 	}
@@ -205,14 +218,73 @@ func TestPerBarScreenshot(t *testing.T) {
 		t.Skip("set FILOGEN_PERBAR_SHOTS to a directory")
 	}
 	win, _, g := perBarFixture(t)
-	win.Resize(fyne.NewSize(1000, 330))
+	win.Resize(fyne.NewSize(1000, 560))
 	test.Tap(g.barBtns[1])
-	f, err := os.Create(dir + "/ui-perbar.png")
+	test.Tap(g.chordBtn[8])
+	f, err := os.Create(dir + "/ui-barchips.png")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
 	if err := png.Encode(f, win.Canvas().Capture()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestHeaderRowAlignsWithChannelRows(t *testing.T) {
+	_, _, g := perBarFixture(t)
+	var heads []*widget.Label
+	collect(g.header, &heads)
+	var nums []*widget.Label
+	for _, l := range heads {
+		if _, err := strconv.Atoi(l.Text); err == nil {
+			nums = append(nums, l)
+		}
+	}
+	var bass []*bassPicker
+	collect(g.obj, &bass)
+	var chords []*chordStepButton
+	collect(g.obj, &chords)
+	if len(nums) != engine.StepsPerBar || len(bass) != engine.StepsPerBar || len(chords) != engine.StepsPerBar {
+		t.Fatalf("columns: %d header, %d bass, %d chord", len(nums), len(bass), len(chords))
+	}
+	d := fyne.CurrentApp().Driver()
+	for i := range nums {
+		hx, hw := d.AbsolutePositionForObject(nums[i]).X, nums[i].Size().Width
+		bx, bw := d.AbsolutePositionForObject(bass[i]).X, bass[i].Size().Width
+		cx, cw := d.AbsolutePositionForObject(chords[i]).X, chords[i].Size().Width
+		if absf(hx-bx) > 0.5 || absf(hx-cx) > 0.5 || absf(hw-bw) > 0.5 || absf(hw-cw) > 0.5 {
+			t.Fatalf("step %d: header x=%v w=%v, bass x=%v w=%v, chord x=%v w=%v", i+1, hx, hw, bx, bw, cx, cw)
+		}
+	}
+	// The chips fit inside the strip area, left of step 1, at header height.
+	first := d.AbsolutePositionForObject(nums[0]).X
+	for i, c := range g.barBtns {
+		x := d.AbsolutePositionForObject(c).X
+		if x < 0 || x+c.Size().Width > first+0.5 {
+			t.Fatalf("chip %d spans %v..%v, step 1 starts at %v", i+1, x, x+c.Size().Width, first)
+		}
+		if h := c.Size().Height; absf(h-nums[0].Size().Height) > 0.5 {
+			t.Fatalf("chip %d height %v, header cell %v", i+1, h, nums[0].Size().Height)
+		}
+	}
+}
+
+func absf(f float32) float32 {
+	if f < 0 {
+		return -f
+	}
+	return f
+}
+
+func TestProgressionHighlightsTheShownBar(t *testing.T) {
+	_, e, g := perBarFixture(t)
+	pr := newProgression(e, func() {})
+	g.onBar = pr.highlight
+	test.Tap(g.barBtns[2])
+	for i, r := range pr.hl {
+		if (i == 2) != (r.FillColor == colAccentSoft) {
+			t.Fatalf("bar %d highlight %v", i+1, r.FillColor)
+		}
 	}
 }

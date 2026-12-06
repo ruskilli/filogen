@@ -261,8 +261,12 @@ type stepGrid struct {
 	// The Chord row shows and edits one bar of the loop at a time.
 	bar      int  // the shown bar, 0..BarsPerLoop-1
 	pinned   bool // the user picked the bar: do not follow the playing bar
-	barBtns  [engine.BarsPerLoop]*plainButton
+	barBtns  [engine.BarsPerLoop]*barChip
 	chordBtn [engine.StepsPerBar]*chordStepButton
+	header   fyne.CanvasObject // the step-number row, with the bar chips
+	// onBar is told whenever the shown bar changes (the Progression
+	// highlights the matching bar).
+	onBar func(bar int)
 }
 
 // shownBar is the bar the Chord row shows and edits.
@@ -272,16 +276,24 @@ func (g *stepGrid) shownBar() int { return g.bar }
 func (g *stepGrid) selectBar(bar int) {
 	g.bar = max(0, min(engine.BarsPerLoop-1, bar))
 	for i, b := range g.barBtns {
-		if b == nil {
-			continue
+		if b != nil {
+			b.setSelected(i == g.bar)
 		}
-		if i == g.bar {
-			b.Importance = widget.HighImportance
-		} else {
-			b.Importance = widget.LowImportance
-		}
-		b.Refresh()
 	}
+	g.refreshChords()
+	if g.onBar != nil {
+		g.onBar(g.bar)
+	}
+}
+
+// clearBar removes the own chords of bar (the rhythm and the Progression
+// stay) and redraws the Chord row.
+func (g *stepGrid) clearBar(e *engine.Engine, bar int) {
+	e.UpdatePattern(func(p *engine.Pattern) {
+		for st := range p.StepChords[bar] {
+			p.StepChords[bar][st] = theory.Chord{}
+		}
+	})
 	g.refreshChords()
 }
 
@@ -329,7 +341,30 @@ func newStepGrid(e *engine.Engine, togglePlay func()) *stepGrid {
 	for i := 0; i < engine.StepsPerBar; i++ {
 		head = append(head, cell(i, widget.NewLabelWithStyle(strconv.Itoa(i+1), fyne.TextAlignCenter, fyne.TextStyle{})))
 	}
-	rows := []fyne.CanvasObject{row("", head)}
+	// The header's strip area holds the bar selector, as wide as a channel
+	// strip so the step numbers stay over their columns.
+	stripSize := stripPlaceholder(container.NewGridWrap(fyne.NewSize(nameColWidth, 32))).MinSize()
+	hdrH := widget.NewLabel("1").MinSize().Height
+	stripSize.Height = hdrH
+	var chips []fyne.CanvasObject
+	for i := range g.barBtns {
+		i := i
+		c := newBarChip(strconv.Itoa(i+1),
+			func() {
+				g.pinned = true
+				g.selectBar(i)
+			},
+			func() { g.clearBar(e, i) })
+		g.barBtns[i] = c
+		chips = append(chips, c)
+	}
+	barLabel := widget.NewLabelWithStyle("Bar", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	selector := container.NewBorder(nil, nil,
+		container.NewGridWrap(fyne.NewSize(nameColWidth, hdrH), barLabel), nil,
+		container.NewHBox(chips...))
+	g.header = container.NewBorder(nil, nil, container.NewGridWrap(stripSize, selector), nil,
+		container.NewGridWithColumns(n, head...))
+	rows := []fyne.CanvasObject{g.header}
 
 	toggleRow := func(name string, get func(*engine.Pattern, int) *bool) {
 		var objs []fyne.CanvasObject
@@ -356,6 +391,7 @@ func newStepGrid(e *engine.Engine, togglePlay func()) *stepGrid {
 				e.UpdatePattern(func(p *engine.Pattern) { p.Bass[i] = s })
 			})))
 		cb := newChordStepButton(e, i, g.shownBar, togglePlay)
+		cb.clearBar = func() { g.clearBar(e, g.bar) }
 		g.chordBtn[i] = cb
 		chordObjs = append(chordObjs, cell(i, cb))
 	}
@@ -385,33 +421,9 @@ func newStepGrid(e *engine.Engine, togglePlay func()) *stepGrid {
 	}
 	chordLabel := widget.NewLabelWithStyle("Chord", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	chordName := container.NewHBox(chordLabel, chordHelp)
-	// The bar selector sits above the Chord row, one button per bar.
-	var barObjs []fyne.CanvasObject
-	for i := range g.barBtns {
-		i := i
-		b := newButton(fmt.Sprintf("Bar %d", i+1), func() {
-			g.pinned = true
-			g.selectBar(i)
-		})
-		g.barBtns[i] = b
-		barObjs = append(barObjs, b)
-	}
-	clearBar := newButton("Clear bar", func() {
-		e.UpdatePattern(func(p *engine.Pattern) {
-			for st := range p.StepChords[g.bar] {
-				p.StepChords[g.bar][st] = theory.Chord{}
-			}
-		})
-		g.refreshChords()
-	})
-	barLabel := widget.NewLabelWithStyle("Chord bar", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	barRow := container.NewBorder(nil, nil,
-		rowStrip(e, "Chord bar", container.NewGridWrap(fyne.NewSize(nameColWidth, 32), barLabel), barLabel), clearBar,
-		container.NewGridWithColumns(engine.BarsPerLoop, barObjs...))
 	g.selectBar(0)
 	rows = append(rows, container.NewBorder(nil, nil, rowStrip(e, "Bass", container.NewGridWrap(fyne.NewSize(nameColWidth, 32), bassName), bassLabel), nil,
 		container.NewGridWithColumns(n, bassObjs...)),
-		barRow,
 		container.NewBorder(nil, nil, rowStrip(e, "Chord", container.NewGridWrap(fyne.NewSize(nameColWidth, 32), chordName), chordLabel), nil,
 			container.NewGridWithColumns(n, chordObjs...)))
 

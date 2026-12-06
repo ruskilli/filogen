@@ -106,10 +106,13 @@ func buildBody(win fyne.Window, e *engine.Engine, trLabel *widget.Label) (conten
 	hub := newFXHub(e, togglePlay)
 	grid := newStepGrid(e, togglePlay)
 	master, stopMaster := newMasterRow(e)
+	prog := newProgression(e, togglePlay)
+	grid.onBar = prog.highlight
+	prog.highlight(grid.shownBar())
 	top := container.NewVBox(transport, vis.bannerStrip(), widget.NewSeparator())
 	body := container.NewVBox(
 		vis.card(),
-		widget.NewCard("Pattern", "", container.NewVBox(grid.obj, master.obj, progressionPanel(e, togglePlay))),
+		widget.NewCard("Pattern", "", container.NewVBox(grid.obj, master.obj, prog.obj)),
 	)
 
 	done := make(chan struct{})

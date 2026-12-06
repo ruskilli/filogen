@@ -11,6 +11,7 @@ import (
 	"fyne.io/fyne/v2/storage"
 
 	"github.com/ruskilli/filogen/engine"
+	"github.com/ruskilli/filogen/songs"
 )
 
 const (
@@ -107,6 +108,35 @@ func (f *songFile) openFrom(path string) error {
 	f.rememberFolder(path)
 	f.loaded()
 	return nil
+}
+
+// openExample loads an embedded example song. The song becomes untitled, so
+// Save asks for a path and never overwrites anything.
+func (f *songFile) openExample(name string) error {
+	data, err := songs.Open(name)
+	if err != nil {
+		return err
+	}
+	s, err := engine.UnmarshalFilo(data)
+	if err != nil {
+		return err
+	}
+	if err := f.e.SetSong(s); err != nil {
+		return err
+	}
+	f.path = ""
+	f.saved = f.snapshot()
+	f.loaded()
+	return nil
+}
+
+// example is File → Examples → <name>.
+func (f *songFile) example(name string) {
+	f.confirmDiscard(func() {
+		if err := f.openExample(name); err != nil {
+			f.showErr(err)
+		}
+	})
 }
 
 // reset replaces the song with the default one and forgets the path.

@@ -514,13 +514,20 @@ func TestGridViewRoundTrip(t *testing.T) {
 }
 
 func TestDefaultSongMatchesOriginalEngine(t *testing.T) {
-	// Measured on the engine before the tracker model (4-bar RenderBars).
+	// The goldens were measured on the engine before the tracker model
+	// (4-bar RenderBars) at Params.Master 0.65, where the default song peaked
+	// at about +0.8 dB before the limiter. The old peak (0.98) and the per-bar
+	// RMS were flattened by that limiter. The default master was lowered to
+	// 0.53 (-1.77 dB) so the song peaks near -1 dB pre-limiter and no longer
+	// clips; the goldens below are re-measured at 0.53, where the limiter is
+	// idle (overall RMS is 0.65 -> 0.53 scaled, within 0.2 dB). Tolerances are
+	// unchanged.
 	type golden struct {
 		peak, rms float64
 		bars      [4]float64
 	}
-	lofi := golden{0.980000, 0.193634, [4]float64{0.192071, 0.191774, 0.200661, 0.189852}}
-	dry := golden{0.980000, 0.154142, [4]float64{0.152661, 0.152382, 0.160648, 0.150685}}
+	lofi := golden{0.8923, 0.162333, [4]float64{0.158300, 0.167274, 0.166402, 0.157094}}
+	dry := golden{0.8838, 0.127372, [4]float64{0.124022, 0.131823, 0.130497, 0.122909}}
 	check := func(name string, g golden, master ChainSpec) {
 		e := New()
 		if err := e.UpdateSong(func(s *Song) {
@@ -548,6 +555,28 @@ func TestDefaultSongMatchesOriginalEngine(t *testing.T) {
 	}
 	check("dry", dry, nil)
 	check("lofi", lofi, LofiClassicChain())
+}
+
+// TestDefaultSongHasHeadroom guards the default Params.Master: the default
+// song must stay clear of 0 dBFS before the limiter, so the clip banner is
+// not lit on a fresh start.
+func TestDefaultSongHasHeadroom(t *testing.T) {
+	e := New()
+	e.Play()
+	bar := int(float64(SampleRate) * 60 / 80 * 4)
+	pre, gr := math.Inf(-1), 0.0
+	for i := 0; i < 8*bar; i += 512 {
+		e.Render(512)
+		m := e.Meters()
+		pre = math.Max(pre, math.Max(m.MasterPre.L.PeakDB, m.MasterPre.R.PeakDB))
+		gr = math.Min(gr, m.GainReductionDB)
+	}
+	if pre > -0.5 || pre < -2 {
+		t.Fatalf("default song pre-limiter peak %.2f dB over 8 bars, want about -1 dB", pre)
+	}
+	if gr < -0.1 || e.MasterClipped() {
+		t.Fatalf("limiter works on the default song: GR %.2f dB, clipped %v", gr, e.MasterClipped())
+	}
 }
 
 func TestDefaultSongHasNoEffects(t *testing.T) {

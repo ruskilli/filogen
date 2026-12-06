@@ -6,3 +6,6 @@
 *.mp3
 *.pcm
 /.claude/
+/dist/
+/build/
+/build-render/
