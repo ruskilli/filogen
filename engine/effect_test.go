@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-var allEffectTypes = []string{"crush", "rain", "saturation", "tape", "telephone", "tone", "vinyl", "wind"}
+var allEffectTypes = []string{"autowah", "compressor", "crush", "distortion", "eq", "fuzz", "overdrive", "rain", "saturation", "tape", "telephone", "tone", "vinyl", "wind"}
 
 func sineBlock(freq, amp float64, n int) [][2]float32 {
 	b := make([][2]float32, n)
@@ -141,7 +141,11 @@ func TestEffectsAreFiniteAndBounded(t *testing.T) {
 			buf := sineBlock(220, 0.9, SampleRate)
 			processBlocks(e, buf)
 			peak, _, finite := stats(buf)
-			if !finite || peak > 4 {
+			limit := 4.0
+			if typ == "eq" {
+				limit = 20 // +18 dB on three bands is a legitimate boost
+			}
+			if !finite || peak > limit {
 				t.Errorf("%s extreme=%v: finite=%v peak=%v", typ, extreme, finite, peak)
 			}
 		}

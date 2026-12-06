@@ -297,6 +297,9 @@ func textureSolo(seconds int, spec ...engine.EffectSpec) func() [][2]float32 {
 	}
 }
 
+// extraJobs lets other files in this package contribute audition jobs.
+var extraJobs []job
+
 func jobs() []job {
 	heavy := engine.ChainSpec{
 		fx("tape", map[string]float64{"wow": 0.9, "flutter": 0.5, "saturation": 0.5, "tone": 0.6, "hiss": 0.3}),
@@ -308,7 +311,7 @@ func jobs() []job {
 	rainWind := append(engine.DefaultMasterChain(),
 		fx("rain", map[string]float64{"density": 0.5, "intensity": 0.5, "brightness": 0.5, "mix": 0.5}),
 		fx("wind", map[string]float64{"strength": 0.5, "gustiness": 0.6, "pitch": 500, "mix": 0.5}))
-	return []job{
+	return append([]job{
 		{"01-kick.wav", oneShot("kick")},
 		{"02-snare.wav", oneShot("snare")},
 		{"03-hat.wav", oneShot("hat")},
@@ -337,5 +340,5 @@ func jobs() []job {
 		{"24-fx-wind.wav", textureSolo(8, fx("wind", map[string]float64{"mix": 1}))},
 		{"25-fx-vinyl.wav", textureSolo(8, fx("vinyl", map[string]float64{"crackle": 0.5, "dust": 0.4, "hiss": 0.5, "rumble": 0.3, "mix": 1}))},
 		{"26-mix-rain-wind.wav", mix(4, chains{engine.Master: rainWind})},
-	}
+	}, extraJobs...)
 }
