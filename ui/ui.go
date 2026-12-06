@@ -31,6 +31,7 @@ func Build(win fyne.Window, e *engine.Engine) (content fyne.CanvasObject, stop f
 // the new song); vis is the first body's visuals.
 func build(win fyne.Window, e *engine.Engine) (content fyne.CanvasObject, stop func(), vis *visuals) {
 	noteNames.load()
+	showVisuals.load()
 	trLabel := newTransposeLabel()
 	file := newSongFile(win, e)
 	host := container.NewStack()
@@ -107,7 +108,7 @@ func buildBody(win fyne.Window, e *engine.Engine, trLabel *widget.Label) (conten
 	master, stopMaster := newMasterRow(e)
 	top := container.NewVBox(transport, vis.bannerStrip(), widget.NewSeparator())
 	body := container.NewVBox(
-		widget.NewCard("Visuals", "", vis.card()),
+		vis.card(),
 		widget.NewCard("Pattern", "", container.NewVBox(grid.obj, master.obj, progressionPanel(e, togglePlay))),
 	)
 

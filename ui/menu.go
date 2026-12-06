@@ -24,6 +24,7 @@ type mainMenu struct {
 	// Transport menu: checkable items, refreshed by refreshTransport.
 	fadeInItems, fadeOutItems map[float64]*fyne.MenuItem
 	countIn                   *fyne.MenuItem
+	visItem                   *fyne.MenuItem // View > Show visuals
 }
 
 func newTransposeLabel() *widget.Label {
@@ -42,6 +43,8 @@ func installMainMenu(win fyne.Window, e *engine.Engine, file *songFile, tr *widg
 	noteNames.onChange(m.refreshNoteChecks)
 	m.refreshNoteChecks()
 	m.refreshTransport()
+	showVisuals.onChange(m.refreshVisuals)
+	m.refreshVisuals()
 	return m
 }
 
@@ -92,7 +95,8 @@ func (m *mainMenu) build() *fyne.MainMenu {
 		items = append(items, it)
 	}
 	names.ChildMenu = fyne.NewMenu("", items...)
-	viewMenu := fyne.NewMenu("View", names)
+	m.visItem = fyne.NewMenuItem("Show visuals", func() { showVisuals.set(!showVisuals.shown) })
+	viewMenu := fyne.NewMenu("View", names, m.visItem)
 
 	return fyne.NewMainMenu(fileMenu, editMenu, viewMenu, m.buildTransport())
 }
@@ -169,5 +173,11 @@ func (m *mainMenu) refreshNoteChecks() {
 	for a, it := range m.noteSet {
 		it.Checked = a == noteNames.mode
 	}
+	m.menu.Refresh()
+}
+
+// refreshVisuals ticks "Show visuals" while the visuals pane is expanded.
+func (m *mainMenu) refreshVisuals() {
+	m.visItem.Checked = showVisuals.shown
 	m.menu.Refresh()
 }

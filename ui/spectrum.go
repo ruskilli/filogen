@@ -2,7 +2,6 @@ package ui
 
 import (
 	"image"
-	"image/color"
 	"math"
 	"time"
 
@@ -31,6 +30,7 @@ const (
 // peak caps, green to yellow to red towards 0 dBFS.
 type spectrumView struct {
 	obj    fyne.CanvasObject
+	panel  *visPanel
 	raster *canvas.Raster
 	buf    rasterBuf
 	fft    *engine.FFT
@@ -63,10 +63,11 @@ func newSpectrumView() *spectrumView {
 		s.bar[i], s.cap[i] = spectrumMinDB, spectrumMinDB
 	}
 	s.raster = canvas.NewRaster(s.draw)
-	s.raster.SetMinSize(fyne.NewSize(260, 150))
+	s.raster.SetMinSize(fyne.NewSize(panelMinPlotW, panelPlotH))
 	labels := container.New(freqLabels{hz: []float64{100, 1000, 10000}},
 		monoText("100", 10, colTextDim), monoText("1k", 10, colTextDim), monoText("10k", 10, colTextDim))
-	s.obj = container.NewBorder(monoText("SPECTRUM", 10, colText), labels, nil, nil, s.raster)
+	s.panel = newPanel("SPECTRUM", nil, s.raster, labels)
+	s.obj = s.panel.obj
 	return s
 }
 
@@ -126,19 +127,6 @@ func (s *spectrumView) set(frames [][2]float32, now time.Time) {
 	s.raster.Refresh()
 }
 
-// spectrumColor is the green to yellow to red gradient over the dB scale.
-func spectrumColor(db float64) color.RGBA {
-	switch {
-	case db < -30:
-		return colGreen
-	case db < -12:
-		return mix(colGreen, colYellow, (db+30)/18)
-	case db < -3:
-		return mix(colYellow, colRed, (db+12)/9)
-	}
-	return colOver
-}
-
 func (s *spectrumView) draw(w, h int) image.Image {
 	img := s.buf.frame(w, h, colBG)
 	nSeg := int(-spectrumMinDB / spectrumSegDB)
@@ -153,18 +141,18 @@ func (s *spectrumView) draw(w, h int) image.Image {
 			lo := spectrumMinDB + float64(sgi)*spectrumSegDB
 			y1 := h - sgi*h/nSeg - gy
 			y0 := h - (sgi+1)*h/nSeg + gy
-			col := spectrumColor(lo)
+			col := scaleColor(lo)
 			if s.bar[i] < lo+spectrumSegDB*0.5 {
 				col = mix(colBG, col, 0.1)
 			}
 			fillRect(img, x0, y0, x1, y1, col)
 		}
 		if s.cap[i] > spectrumMinDB+spectrumSegDB {
-			sgi := int((s.cap[i] - spectrumMinDB) / spectrumSegDB)
-			sgi = min(sgi, nSeg-1)
-			fillRect(img, x0, h-(sgi+1)*h/nSeg+gy, x1, h-sgi*h/nSeg-gy, colWhite)
+			y := h - int((s.cap[i]-spectrumMinDB)/-spectrumMinDB*float64(h))
+			fillRect(img, x0, y-holdThick(h), x1, y, holdColor(s.cap[i]))
 		}
 	}
+	frameBorder(img)
 	return img
 }
 

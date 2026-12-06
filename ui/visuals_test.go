@@ -149,6 +149,10 @@ func TestVisualsScreenshots(t *testing.T) {
 		}
 	}
 	shot(t, a, e, "ui-visuals.png", settle)
+	shot(t, a, e, "ui-visuals-aligned.png", settle)
+	showVisuals.set(false)
+	shot(t, a, e, "ui-visuals-collapsed.png", settle)
+	showVisuals.set(true)
 	shot(t, a, e, "ui-visuals-clip.png", func(v *visuals, now time.Time) {
 		settle(v, now)
 		at := now.Add(11 * visualsInterval)
