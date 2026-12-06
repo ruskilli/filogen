@@ -1,0 +1,67 @@
+name: CI
+
+# One Linux amd64 job only: the repo is private, so Actions minutes cost money.
+# The race detector is slow, so it only runs from the manual "Run workflow"
+# button (race: true), never on push or PR.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      race:
+        description: "Also run the engine/ui tests with -race"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # setup-go (v6+) reads the `toolchain` directive of go.mod and prefers
+      # it over the `go` directive; modules and the build cache are cached
+      # (keyed on go.sum).
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Check the Go toolchain matches go.mod
+        run: |
+          want="$(awk '$1 == "toolchain" {print $2}' go.mod)"
+          got="$(go env GOVERSION)"
+          echo "go.mod toolchain: $want, active: $got"
+          test "$want" = "$got"
+
+      - name: Install cgo build dependencies (Fyne, oto)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev libasound2-dev
+
+      - name: gofmt
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then
+            echo "Files need gofmt:"
+            echo "$out"
+            exit 1
+          fi
+
+      - run: go vet ./...
+      - run: go test -count=1 ./...
+      - run: go build ./cmd/...
+
+      - name: Race tests (manual)
+        if: github.event_name == 'workflow_dispatch' && inputs.race
+        run: go test -count=1 -race ./engine/... ./ui/... ./songs/... ./export/...
