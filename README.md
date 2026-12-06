@@ -31,6 +31,68 @@ Export formats (`export/`): `.wav` (16-bit stereo), `.mp3` (128 kbps CBR, no ID3
 encoded by pure-Go [shine-mp3](https://github.com/braheezy/shine-mp3), LGPL-2) and
 `.pcm`/`.raw` (headerless 16-bit signed little-endian stereo).
 
+## Download
+
+Prebuilt archives are on the repository's Releases page (named
+`filogen_<version>_<os>_<arch>`):
+
+| Platform | Archive | Contents |
+| --- | --- | --- |
+| Linux amd64 / arm64 | `.tar.gz` | `filogen`, `filogen-render`, `install.sh`, icons, `.desktop` file |
+| Windows amd64 | `.zip` | `filogen.exe`, `filogen-render.exe` |
+| macOS (Apple Silicon and Intel) | `_darwin_universal.zip` | `filogen.app`, `filogen-render` |
+| Any of the six OS/arch pairs | `filogen-render_<version>_<os>_<arch>` | the command-line renderer only |
+
+Every archive also holds `README.md`, `LICENSE`, `THIRD_PARTY.md` and the
+example `songs/`. `SHA256SUMS` lists all files (`sha256sum -c SHA256SUMS`).
+`filogen -version` and `filogen-render -version` print the version; the GUI shows
+it under Help > About filogen. The built-in example songs are under File >
+Examples and in `filogen-render -list-examples` / `-example <name>`.
+
+* **Linux.** Extract, then run `./install.sh` (no sudo: it installs to
+  `~/.local`, like `scripts/install-desktop.sh`, but without building) or just
+  run `./filogen`. The GUI needs these runtime libraries (Ubuntu names):
+  `sudo apt install libgl1 libasound2t64 libxkbcommon0 libx11-6 libxcursor1 libxrandr2 libxinerama1 libxi6 libwayland-client0`
+  (`libasound2` on releases before Ubuntu 24.04). `filogen-render` needs nothing.
+* **macOS.** The app is unsigned, so Gatekeeper blocks the first launch. Either
+  right-click `filogen.app` and choose Open (then Open again), or run
+  `xattr -dr com.apple.quarantine filogen.app` once.
+* **Windows.** The exe is unsigned, so SmartScreen shows "Windows protected your
+  PC": click More info, then Run anyway.
+
+## Releases
+
+The tag is the source of truth for the version: `-ldflags -X main.version=...`
+sets it in both programs, and the macOS and Windows metadata get the same number.
+`FyneApp.toml` `Version` is only the fallback for local `fyne package` runs; bump it
+by hand when you like, nothing checks it.
+
+To cut a release:
+
+    git tag v0.1.0 && git push origin v0.1.0
+
+The `Release` workflow (`.github/workflows/release.yml`) builds every target and
+creates a **draft** release with generated notes, all archives and
+`SHA256SUMS`. Check it and publish it by hand. A tag with a dash
+(`v0.1.0-rc1`) is marked as a pre-release. "Run workflow" on the Actions page
+is a dry run (`dev-<shortsha>` version): it only uploads workflow artifacts.
+
+How the targets are built (all natively, because Fyne needs cgo):
+
+* linux/amd64 on `ubuntu-latest`, linux/arm64 on `ubuntu-24.04-arm` (GitHub's
+  native arm64 runner, so no cross-toolchain or fyne-cross/docker).
+* windows/amd64 on `windows-latest` with MSYS2 mingw gcc; `fyne package` embeds
+  the icon and manifest and links with `-H=windowsgui` (no console window).
+* macOS on `macos-latest` (Apple Silicon): `fyne package -os darwin` builds arm64
+  and amd64 and joins them into one universal, unsigned `filogen.app`. The Intel
+  runner is retired, and macOS minutes cost 10x, so there is one macOS job.
+* `filogen-render` is pure Go and is cross-compiled from one Linux job.
+
+`scripts/package.sh <os> <arch> <version> [bindir]` builds the archives from
+built binaries and can be run locally. `CI` (`.github/workflows/ci.yml`) runs gofmt,
+vet, tests and build in one Linux job on pushes to main and on PRs; the `-race`
+tests are only an opt-in checkbox on "Run workflow".
+
 ## Install as a desktop app
 
     scripts/install-desktop.sh      # builds ~/.local/bin/filogen, installs icons + launcher

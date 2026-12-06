@@ -9,6 +9,7 @@ import (
 	"fyne.io/fyne/v2/test"
 
 	"github.com/ruskilli/filogen/engine"
+	"github.com/ruskilli/filogen/songs"
 	"github.com/ruskilli/filogen/theory"
 )
 
@@ -53,14 +54,17 @@ func TestMainMenuStructure(t *testing.T) {
 	if win.MainMenu() != m.menu {
 		t.Fatal("main menu not installed on the window")
 	}
-	if got := len(m.menu.Items); got != 4 {
+	if got := len(m.menu.Items); got != 5 {
 		t.Fatalf("menus = %d", got)
+	}
+	if h := m.menu.Items[4]; h.Label != "Help" || !eq(labels(h.Items), []string{"About filogen"}) {
+		t.Fatalf("Help = %q %v", h.Label, labels(h.Items))
 	}
 	file, edit, view := m.menu.Items[0], m.menu.Items[1], m.menu.Items[2]
 	if file.Label != "File" || edit.Label != "Edit" || view.Label != "View" {
 		t.Fatalf("menu labels %q %q %q", file.Label, edit.Label, view.Label)
 	}
-	if got, want := labels(file.Items), []string{"New", "Open…", "-", "Save", "Save As…", "-", "Export…"}; !eq(got, want) {
+	if got, want := labels(file.Items), []string{"New", "Open…", "Examples", "-", "Save", "Save As…", "-", "Export…"}; !eq(got, want) {
 		t.Fatalf("File = %v", got)
 	}
 	wantKeys := map[string]desktop.CustomShortcut{
@@ -186,5 +190,47 @@ func TestSongFileSaveOpenRoundTripAndTitle(t *testing.T) {
 	}
 	if err := file.openFrom(filepath.Join(t.TempDir(), "missing.filo")); err == nil {
 		t.Fatal("opening a missing file should fail")
+	}
+}
+
+func TestExamplesMenuListsAndLoadsUntitled(t *testing.T) {
+	m, file, e, win := newMenuFixture(t)
+	var ex *fyne.MenuItem
+	for _, it := range m.menu.Items[0].Items {
+		if it.Label == "Examples" {
+			ex = it
+		}
+	}
+	if ex == nil || ex.ChildMenu == nil {
+		t.Fatal("File has no Examples submenu")
+	}
+	list := songs.List()
+	if len(ex.ChildMenu.Items) != len(list) || len(list) == 0 {
+		t.Fatalf("examples menu has %d items, want %d", len(ex.ChildMenu.Items), len(list))
+	}
+	for i, it := range ex.ChildMenu.Items {
+		if it.Label != list[i].Title {
+			t.Errorf("item %d = %q, want %q", i, it.Label, list[i].Title)
+		}
+	}
+	// Start from a saved file so the example must clear the path.
+	path := filepath.Join(t.TempDir(), "mine.filo")
+	if err := file.saveTo(path); err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range ex.ChildMenu.Items {
+		it.Action() // clean state: no confirm dialog
+		if file.path != "" || file.dirty() || win.Title() != "filogen — Untitled" {
+			t.Fatalf("%s: path %q dirty %v title %q", it.Label, file.path, file.dirty(), win.Title())
+		}
+	}
+	want := list[len(list)-1]
+	data, _ := songs.Open(want.Name)
+	s, _ := engine.UnmarshalFilo(data)
+	if e.Song().Title != s.Title {
+		t.Fatalf("song title %q, want %q", e.Song().Title, s.Title)
+	}
+	if err := file.openExample("nope"); err == nil {
+		t.Fatal("unknown example should fail")
 	}
 }

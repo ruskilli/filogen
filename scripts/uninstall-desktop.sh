@@ -5,7 +5,7 @@ set -euo pipefail
 ID=io.github.ruskilli.filogen
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 
-rm -f "$HOME/.local/bin/filogen" "$data/applications/$ID.desktop"
+rm -f "$HOME/.local/bin/filogen" "$HOME/.local/bin/filogen-render" "$data/applications/$ID.desktop"
 for f in "$data"/icons/hicolor/*/apps/$ID.png; do
 	[ -e "$f" ] && rm -f "$f"
 done
