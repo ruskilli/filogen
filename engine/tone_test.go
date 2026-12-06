@@ -9,7 +9,7 @@ import (
 	"github.com/ruskilli/filogen/theory"
 )
 
-var wantTones = []string{"epiano", "harpsichord", "keys", "organ", "pad", "piano"}
+var wantTones = []string{"epiano", "guitar", "harpsichord", "keys", "organ", "pad", "piano", "ukulele"}
 
 func TestToneRegistry(t *testing.T) {
 	got := ToneTypes()
