@@ -14,6 +14,7 @@ const (
 	itHat
 	itBass
 	itChords
+	itDrumVoice
 )
 
 func instTypeOf(s string) instType {
@@ -29,6 +30,9 @@ func instTypeOf(s string) instType {
 	}
 	if IsToneType(s) {
 		return itChords
+	}
+	if isDrumVoiceType(s) {
+		return itDrumVoice
 	}
 	return itKick
 }
@@ -46,7 +50,8 @@ type voice struct {
 	hat   *hat
 	bass  *bass
 	chord *chordLayer
-	tone  string // tone type of a chord-layer voice
+	drum  *drumPlayer // drum-voice instruments (clap, openhat, ...)
+	tone  string      // tone type of a chord-layer voice
 }
 
 func newVoice(in *Instrument) *voice {
@@ -62,6 +67,10 @@ func newVoice(in *Instrument) *voice {
 		v.hat.hp.Set(7000, 0.2)
 	case itBass:
 		v.bass = &bass{}
+	case itDrumVoice:
+		if v.drum = newDrumPlayer(in.Type); v.drum == nil {
+			v.typ, v.kick = itKick, &kick{noise: NewNoise(11)} // unreachable for validated songs
+		}
 	case itChords:
 		if g, err := NewToneGen(in.Type); err == nil {
 			v.chord, v.tone = newChordLayer(g), in.Type
@@ -79,6 +88,8 @@ func (v *voice) setParams(in *Instrument) {
 		v.bass.setParams(bassParamsOf(in.Params))
 	case itChords:
 		v.chord.setParams(in.Params)
+	case itDrumVoice:
+		v.drum.setParams(in.Params)
 	default:
 		v.level = in.Params["level"]
 	}
@@ -86,7 +97,9 @@ func (v *voice) setParams(in *Instrument) {
 
 // isMono reports whether the voice output is a mono source (equal-power pan)
 // rather than a stereo one (balance).
-func (v *voice) isMono() bool { return v.typ == itKick || v.typ == itSnare || v.typ == itBass }
+func (v *voice) isMono() bool {
+	return v.typ == itKick || v.typ == itSnare || v.typ == itBass || v.typ == itDrumVoice
+}
 
 func (v *voice) next() (l, r float64) {
 	switch v.typ {
@@ -102,6 +115,8 @@ func (v *voice) next() (l, r float64) {
 	case itBass:
 		b := v.bass.next()
 		return b, b
+	case itDrumVoice:
+		return v.drum.next()
 	}
 	return v.chord.next()
 }
@@ -476,6 +491,9 @@ func (e *Engine) trigger(ch *channel, c Cell, vol int) {
 	}
 	v := ch.voiceFor(in, e.slotByID[in.ID])
 	melodic := v.typ == itBass || v.typ == itChords
+	if v.typ == itDrumVoice && c.Note < NoteMin {
+		return // drum voices need a note
+	}
 	if melodic && !c.HasChord() && c.Note < NoteMin {
 		return
 	}
@@ -492,10 +510,13 @@ func (e *Engine) trigger(ch *channel, c Cell, vol int) {
 		v.snare.trigger(vel)
 	case itHat:
 		v.hat.trigger(vel)
+		e.chokeGroup(int(math.Round(in.Params[chokeParam])))
 	case itBass:
 		v.bass.vel = vel
 		v.bass.noteOn(int(c.Note)+s.Transpose, vel)
 		ch.hasNote, ch.pitch, ch.ref, ch.target = true, float64(c.Note), float64(c.Note), float64(c.Note)
+	case itDrumVoice:
+		v.drum.trigger(vel, float64(c.Note-DrumVoiceRefNote))
 	case itChords:
 		var voicing theory.Voicing
 		if c.HasChord() {

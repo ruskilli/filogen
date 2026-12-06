@@ -7,7 +7,7 @@ import (
 // ChainTarget selects which signal an effect chain processes. It is the
 // convenience API of the original UI: Master is the song's master chain and
 // each instrument target stands for every instrument of that kind (Drums is
-// kick, snare and hat). Use SetInstrumentChain to address one instrument.
+// kick, snare, hat and every drum-voice type). Use SetInstrumentChain to address one instrument.
 type ChainTarget int
 
 const (
@@ -41,7 +41,7 @@ func (t ChainTarget) valid() bool { return t >= 0 && t < numTargets }
 func (t ChainTarget) types() []string {
 	switch t {
 	case Drums:
-		return []string{TypeKick, TypeSnare, TypeHat}
+		return append([]string{TypeKick, TypeSnare, TypeHat}, DrumVoiceTypes()...)
 	case Bass:
 		return []string{TypeBass}
 	case Chords:
