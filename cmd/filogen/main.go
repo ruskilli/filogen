@@ -2,6 +2,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"time"
@@ -17,7 +18,17 @@ import (
 
 const appID = "io.github.ruskilli.filogen"
 
+// version is set at release time: -ldflags "-X main.version=1.2.3".
+var version = "dev"
+
 func main() {
+	showVersion := flag.Bool("version", false, "print the version and exit")
+	flag.Parse()
+	if *showVersion {
+		fmt.Println("filogen", version)
+		return
+	}
+	ui.SetVersion(version)
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "filogen:", err)
 		os.Exit(1)

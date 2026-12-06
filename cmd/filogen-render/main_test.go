@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ruskilli/filogen/engine"
+	"github.com/ruskilli/filogen/songs"
 )
 
 func TestParseArgs(t *testing.T) {
@@ -48,5 +51,32 @@ func TestRunWritesFadedFiles(t *testing.T) {
 		if fb[i] != 0 {
 			t.Fatalf("edge byte %d = %d", i, fb[i])
 		}
+	}
+}
+
+func TestExampleFlags(t *testing.T) {
+	var buf bytes.Buffer
+	listExamples(&buf)
+	for _, ex := range songs.List() {
+		if !strings.Contains(buf.String(), ex.Name+"\t"+ex.Title+"\n") {
+			t.Errorf("-list-examples misses %s: %q", ex.Name, buf.String())
+		}
+	}
+	o, err := parseArgs([]string{"-example", "twelve-eight", "-list-examples"}, io.Discard)
+	if err != nil || o.example != "twelve-eight" || !o.listExamples {
+		t.Fatalf("%+v %v", o, err)
+	}
+	if _, err := parseArgs([]string{"-example", "x", "-song", "y"}, io.Discard); err == nil {
+		t.Fatal("-example with -song accepted")
+	}
+	out := filepath.Join(t.TempDir(), "ex.pcm")
+	if err := run(options{bars: 1, out: out, example: "twelve-eight"}); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(out); err != nil || fi.Size() == 0 {
+		t.Fatalf("no output: %v", err)
+	}
+	if err := run(options{bars: 1, out: out, example: "nope"}); err == nil {
+		t.Fatal("unknown example accepted")
 	}
 }

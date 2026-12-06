@@ -4,10 +4,12 @@ import (
 	"fmt"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/ruskilli/filogen/engine"
+	"github.com/ruskilli/filogen/songs"
 	"github.com/ruskilli/filogen/theory"
 )
 
@@ -61,9 +63,17 @@ func (m *mainMenu) item(label string, action func(), key fyne.KeyName, mod fyne.
 
 func (m *mainMenu) build() *fyne.MainMenu {
 	f := m.file
+	examples := fyne.NewMenuItem("Examples", nil)
+	var exItems []*fyne.MenuItem
+	for _, ex := range songs.List() {
+		name := ex.Name
+		exItems = append(exItems, fyne.NewMenuItem(ex.Title, func() { f.example(name) }))
+	}
+	examples.ChildMenu = fyne.NewMenu("", exItems...)
 	fileMenu := fyne.NewMenu("File",
 		m.item("New", f.newSong, fyne.KeyN, ctrl),
 		m.item("Open…", f.open, fyne.KeyO, ctrl),
+		examples,
 		fyne.NewMenuItemSeparator(),
 		m.item("Save", f.save, fyne.KeyS, ctrl),
 		m.item("Save As…", f.saveAs, fyne.KeyS, ctrl|fyne.KeyModifierShift),
@@ -94,7 +104,7 @@ func (m *mainMenu) build() *fyne.MainMenu {
 	names.ChildMenu = fyne.NewMenu("", items...)
 	viewMenu := fyne.NewMenu("View", names)
 
-	return fyne.NewMainMenu(fileMenu, editMenu, viewMenu, m.buildTransport())
+	return fyne.NewMainMenu(fileMenu, editMenu, viewMenu, m.buildTransport(), m.buildHelp())
 }
 
 // buildTransport makes the Transport menu: fade lengths (stored in
@@ -170,4 +180,22 @@ func (m *mainMenu) refreshNoteChecks() {
 		it.Checked = a == noteNames.mode
 	}
 	m.menu.Refresh()
+}
+
+// appVersion is shown in Help -> About; set by the binary via SetVersion.
+var appVersion = "dev"
+
+// SetVersion sets the version string shown in Help -> About filogen.
+func SetVersion(v string) { appVersion = v }
+
+// buildHelp makes the Help menu with the About dialog.
+func (m *mainMenu) buildHelp() *fyne.Menu {
+	return fyne.NewMenu("Help", fyne.NewMenuItem("About filogen", func() { showAbout(m.win) }))
+}
+
+func showAbout(win fyne.Window) {
+	dialog.ShowInformation("About filogen",
+		"filogen "+appVersion+"\nA small lo-fi background-music generator.\n\n"+
+			"Licensed under the MIT License.\n"+
+			"MP3 export uses shine-mp3 (LGPL-2.0); see THIRD_PARTY.md.", win)
 }
