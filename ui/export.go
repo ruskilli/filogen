@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -28,7 +29,7 @@ var (
 
 // barRenderer is the part of engine.Engine that exporting needs.
 type barRenderer interface {
-	RenderBars(bars int) [][2]float32
+	RenderBarsOpts(bars int, o engine.RenderOptions) [][2]float32
 }
 
 var _ barRenderer = (*engine.Engine)(nil)
@@ -43,14 +44,28 @@ func resolveExportFormat(name string, selected export.Format) (export.Format, er
 	return export.FormatFromPath(name)
 }
 
-// exportTo renders bars bars from r and writes them to w in the format
-// implied by path (extension wins; see resolveExportFormat).
-func exportTo(w io.Writer, path string, selected export.Format, bars int, r barRenderer) error {
+// exportTo renders bars bars from r (with the fades and tail of o, see
+// engine.RenderOptions) and writes them to w in the format implied by path
+// (extension wins; see resolveExportFormat).
+func exportTo(w io.Writer, path string, selected export.Format, bars int, o engine.RenderOptions, r barRenderer) error {
 	f, err := resolveExportFormat(path, selected)
 	if err != nil {
 		return err
 	}
-	return export.Write(w, f, r.RenderBars(bars), engine.SampleRate)
+	return export.Write(w, f, r.RenderBarsOpts(bars, o), engine.SampleRate)
+}
+
+// parseSeconds reads a length in seconds from a dialog field: empty means 0.
+func parseSeconds(name, s string) (float64, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, nil
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > 600 {
+		return 0, fmt.Errorf("%s must be a number of seconds from 0 to 600, got %q", name, s)
+	}
+	return v, nil
 }
 
 // showExport asks for format and bar count, then opens the save dialog.
@@ -59,10 +74,20 @@ func showExport(win fyne.Window, e *engine.Engine) {
 	format.SetSelected("WAV")
 	bars := widget.NewSelect(exportBarChoices, nil)
 	bars.SetSelected(strconv.Itoa(defaultExportBars))
+	fadeIn := widget.NewEntry()
+	fadeIn.SetText("0")
+	fadeOut := widget.NewEntry()
+	fadeOut.SetText("0")
+	tail := widget.NewEntry()
+	tail.SetText("0")
 	items := []*widget.FormItem{
 		widget.NewFormItem("Format", format),
 		widget.NewFormItem("Bars", bars),
+		widget.NewFormItem("Fade in (s)", fadeIn),
+		widget.NewFormItem("Fade out (s)", fadeOut),
+		widget.NewFormItem("Tail (s)", tail),
 	}
+	items[4].HintText = "Extra time after the last bar so reverb and delay can ring out; the fade out covers the end."
 	dialog.ShowForm("Export", "Next", "Cancel", items, func(ok bool) {
 		if !ok {
 			return
@@ -71,11 +96,22 @@ func showExport(win fyne.Window, e *engine.Engine) {
 		if err != nil {
 			n = defaultExportBars
 		}
-		showExportSave(win, e, format.Selected, n)
+		var o engine.RenderOptions
+		for _, f := range []struct {
+			name string
+			in   *widget.Entry
+			dst  *float64
+		}{{"Fade in", fadeIn, &o.FadeIn}, {"Fade out", fadeOut, &o.FadeOut}, {"Tail", tail, &o.Tail}} {
+			if *f.dst, err = parseSeconds(f.name, f.in.Text); err != nil {
+				dialog.ShowError(err, win)
+				return
+			}
+		}
+		showExportSave(win, e, format.Selected, n, o)
 	}, win)
 }
 
-func showExportSave(win fyne.Window, e *engine.Engine, formatName string, bars int) {
+func showExportSave(win fyne.Window, e *engine.Engine, formatName string, bars int, opts engine.RenderOptions) {
 	selected := exportFormats[formatName]
 	d := dialog.NewFileSave(func(w fyne.URIWriteCloser, err error) {
 		if err != nil {
@@ -96,7 +132,7 @@ func showExportSave(win fyne.Window, e *engine.Engine, formatName string, bars i
 			widget.NewLabel(fmt.Sprintf("Rendering %d bars to %s…", bars, name)), win)
 		prog.Show()
 		go func() {
-			werr := exportTo(w, name, selected, bars, e)
+			werr := exportTo(w, name, selected, bars, opts, e)
 			if cerr := w.Close(); werr == nil {
 				werr = cerr
 			}

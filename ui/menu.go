@@ -11,7 +11,7 @@ import (
 	"github.com/ruskilli/filogen/theory"
 )
 
-// mainMenu owns the window's main menu (File, Edit, View) and the keyboard
+// mainMenu owns the window's main menu (File, Edit, View, Transport) and the keyboard
 // shortcuts that mirror it. Space is not a shortcut here: it stays the
 // canvas-level play toggle (see space.go).
 type mainMenu struct {
@@ -21,6 +21,9 @@ type mainMenu struct {
 	trLabel *widget.Label // "Tr +2"; hidden at 0
 	menu    *fyne.MainMenu
 	noteSet map[theory.Accidentals]*fyne.MenuItem
+	// Transport menu: checkable items, refreshed by refreshTransport.
+	fadeInItems, fadeOutItems map[float64]*fyne.MenuItem
+	countIn                   *fyne.MenuItem
 }
 
 func newTransposeLabel() *widget.Label {
@@ -31,12 +34,14 @@ func newTransposeLabel() *widget.Label {
 
 // installMainMenu builds the menu, sets it on win and registers shortcuts.
 func installMainMenu(win fyne.Window, e *engine.Engine, file *songFile, tr *widget.Label) *mainMenu {
-	m := &mainMenu{win: win, e: e, file: file, trLabel: tr, noteSet: map[theory.Accidentals]*fyne.MenuItem{}}
+	m := &mainMenu{win: win, e: e, file: file, trLabel: tr, noteSet: map[theory.Accidentals]*fyne.MenuItem{},
+		fadeInItems: map[float64]*fyne.MenuItem{}, fadeOutItems: map[float64]*fyne.MenuItem{}}
 	m.menu = m.build()
 	win.SetMainMenu(m.menu)
 	m.refreshTranspose()
 	noteNames.onChange(m.refreshNoteChecks)
 	m.refreshNoteChecks()
+	m.refreshTransport()
 	return m
 }
 
@@ -89,7 +94,51 @@ func (m *mainMenu) build() *fyne.MainMenu {
 	names.ChildMenu = fyne.NewMenu("", items...)
 	viewMenu := fyne.NewMenu("View", names)
 
-	return fyne.NewMainMenu(fileMenu, editMenu, viewMenu)
+	return fyne.NewMainMenu(fileMenu, editMenu, viewMenu, m.buildTransport())
+}
+
+// buildTransport makes the Transport menu: fade lengths (stored in
+// preferences, used by the Fade button and Shift+Space) and the count-in.
+func (m *mainMenu) buildTransport() *fyne.Menu {
+	lengths := func(title, key string, items map[float64]*fyne.MenuItem) *fyne.MenuItem {
+		parent := fyne.NewMenuItem(title, nil)
+		var kids []*fyne.MenuItem
+		for _, sec := range fadePresets {
+			sec := sec
+			it := fyne.NewMenuItem(fmt.Sprintf("%g s", sec), func() {
+				setFadeSeconds(key, sec)
+				m.refreshTransport()
+			})
+			items[sec] = it
+			kids = append(kids, it)
+		}
+		parent.ChildMenu = fyne.NewMenu("", kids...)
+		return parent
+	}
+	m.countIn = fyne.NewMenuItem("Count-in", func() {
+		on := !m.e.Params().Metronome.CountIn
+		m.e.UpdateParams(func(p *engine.Params) { p.Metronome.CountIn = on })
+		m.refreshTransport()
+	})
+	return fyne.NewMenu("Transport",
+		lengths("Fade in length", fadeInKey, m.fadeInItems),
+		lengths("Fade out length", fadeOutKey, m.fadeOutItems),
+		fyne.NewMenuItemSeparator(),
+		m.countIn,
+	)
+}
+
+// refreshTransport ticks the current fade lengths and the count-in state.
+func (m *mainMenu) refreshTransport() {
+	in, out := fadeInSeconds(), fadeOutSeconds()
+	for sec, it := range m.fadeInItems {
+		it.Checked = sec == in
+	}
+	for sec, it := range m.fadeOutItems {
+		it.Checked = sec == out
+	}
+	m.countIn.Checked = m.e.Params().Metronome.CountIn
+	m.menu.Refresh()
 }
 
 // transposeBy shifts the key by d semitones, clamped to -12..12.

@@ -76,6 +76,8 @@ type knob struct {
 	spec     knobSpec
 	val      float64
 	onChange func(float64)
+	// size is the edge length in logical units; 0 means knobSize.
+	size float32
 
 	tip     *widget.PopUp
 	tipText *canvas.Text
@@ -87,6 +89,21 @@ func newKnob(spec knobSpec, value float64, onChange func(float64)) *knob {
 	k.val = math.Min(math.Max(value, spec.Min), spec.Max)
 	k.ExtendBaseWidget(k)
 	return k
+}
+
+// newKnobSized is newKnob with a custom edge length (for the compact
+// transport knobs).
+func newKnobSized(spec knobSpec, value float64, size float32, onChange func(float64)) *knob {
+	k := newKnob(spec, value, onChange)
+	k.size = size
+	return k
+}
+
+func (k *knob) edge() float32 {
+	if k.size > 0 {
+		return k.size
+	}
+	return knobSize
 }
 
 // Value returns the current value.
@@ -208,7 +225,7 @@ func (k *knob) arcRange() (t0, t1 float64) {
 }
 
 // MinSize implements fyne.Widget.
-func (k *knob) MinSize() fyne.Size { return fyne.NewSize(knobSize, knobSize) }
+func (k *knob) MinSize() fyne.Size { return fyne.NewSize(k.edge(), k.edge()) }
 
 // CreateRenderer implements fyne.Widget. The knob is rasterised at device
 // resolution with anti-aliasing: Fyne's line primitive drops very short
@@ -237,7 +254,7 @@ func over(dst *color.NRGBA, col color.RGBA, cov float64) {
 // draw renders the knob into a w x h pixel image.
 func (k *knob) draw(w, h int) image.Image {
 	img := image.NewNRGBA(image.Rect(0, 0, w, h))
-	px := float64(w) / knobSize // pixels per logical unit
+	px := float64(w) / float64(k.edge()) // pixels per logical unit
 	cx, cy := float64(w)/2, float64(h)/2
 	rad := math.Min(cx, cy) - 3*px
 	ring := 2.6 * px

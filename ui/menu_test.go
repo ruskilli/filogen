@@ -53,7 +53,7 @@ func TestMainMenuStructure(t *testing.T) {
 	if win.MainMenu() != m.menu {
 		t.Fatal("main menu not installed on the window")
 	}
-	if got := len(m.menu.Items); got != 3 {
+	if got := len(m.menu.Items); got != 4 {
 		t.Fatalf("menus = %d", got)
 	}
 	file, edit, view := m.menu.Items[0], m.menu.Items[1], m.menu.Items[2]
