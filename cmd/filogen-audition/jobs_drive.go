@@ -34,7 +34,7 @@ func driveJobs() []job {
 		{"38-fx-fuzz-bass.wav", driveSolo("bass", 2, sawBass, engine.Bass,
 			fx("fuzz", map[string]float64{"gain": 0.7, "bias": 0.25, "tone": 2200, "level": -1.5}))},
 		{"39-fx-autowah-bass.wav", driveSolo("bass", 2, sawBass, engine.Bass,
-			fx("autowah", map[string]float64{"sensitivity": 0.7, "minfreq": 100, "maxfreq": 1500, "resonance": 0.6, "level": 6}))},
+			fx("autowah", nil))},
 		{"40-fx-compressor-drums.wav", driveSolo("drums", 2, nil, engine.Drums,
 			fx("compressor", map[string]float64{"threshold": -22, "ratio": 6, "attack": 5, "release": 150, "knee": 6, "makeup": 10}))},
 		{"41-fx-eq-mix.wav", mix(2, chains{engine.Master: {

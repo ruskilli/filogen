@@ -35,6 +35,10 @@ type ParamSpec struct {
 	Default  float64
 	Unit     string // e.g. "Hz", "" for plain amounts
 	Log      bool   // true when a logarithmic slider suits the range
+	// Choices, when set, makes the parameter an enum: the value is the index
+	// into Choices, Min is 0 and Max is len(Choices)-1. Effects round the
+	// value to the nearest index when they read it.
+	Choices []string
 }
 
 // Effect is one pluggable audio effect. Set and Get may be called from any
