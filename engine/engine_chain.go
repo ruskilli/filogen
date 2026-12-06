@@ -125,8 +125,12 @@ func (e *Engine) updateChains(specs map[int]ChainSpec, replaceAll bool) (map[int
 			n := make(ChainSpec, len(spec))
 			for i, es := range spec {
 				eff := cur.Effect(i)
-				for name, v := range es.Params {
-					eff.Set(name, v)
+				for _, ps := range eff.Params() {
+					v, ok := es.Params[ps.Name]
+					if !ok {
+						v = ps.Default // omitted params return to their defaults
+					}
+					eff.Set(ps.Name, v)
 				}
 				cur.SetBypass(i, es.Bypass)
 				n[i] = EffectSpec{Type: es.Type, Bypass: es.Bypass, Params: effectParams(eff)}

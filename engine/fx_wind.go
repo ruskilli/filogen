@@ -34,6 +34,7 @@ type wind struct {
 	base
 	sr     float64
 	noise  Noise
+	seed   uint64
 	bp     [2]SVF
 	gust   [3]gustLFO // 0 common, 1 left, 2 right
 	count  int
@@ -43,7 +44,7 @@ type wind struct {
 
 func init() {
 	RegisterEffect("wind", func(sr float64) Effect {
-		w := &wind{sr: sr, noise: NewNoise(0x31d7)}
+		w := &wind{sr: sr, noise: NewNoise(0x31d7), seed: 0x31d7}
 		w.init("wind", Texture,
 			ParamSpec{Name: "strength", Label: "Strength", Min: 0, Max: 1, Default: 0.5},
 			ParamSpec{Name: "gustiness", Label: "Gustiness", Min: 0, Max: 1, Default: 0.5},
@@ -54,13 +55,15 @@ func init() {
 }
 
 // SetSeed reseeds the noise source.
-func (w *wind) SetSeed(seed uint64) { w.noise = NewNoise(seed) }
+func (w *wind) SetSeed(seed uint64) { w.seed, w.noise = seed, NewNoise(seed) }
 
 func (w *wind) Reset() {
+	w.noise = NewNoise(w.seed)
 	w.bp[0].Reset()
 	w.bp[1].Reset()
 	w.gust = [3]gustLFO{}
 	w.count = 0
+	w.gain, w.target = [2]float64{}, [2]float64{}
 }
 
 func (w *wind) Process(buf [][2]float32) {

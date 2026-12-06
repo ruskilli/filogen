@@ -128,6 +128,7 @@ type Engine struct {
 	sampleCount int64
 	wrapSample  int64
 	lim         limiter
+	an          analysis // meters and scope taps (analysis.go)
 	scratch     [chunkFrames][2]float32
 	mix         [chunkFrames][2]float32
 	gainBuf     [chunkFrames]float64
@@ -248,6 +249,7 @@ func (e *Engine) publishLocked(c *Song) {
 	e.song = c
 	e.firstChord = firstChordOf(c)
 	e.gridProg = gridProgression(c, e.gridProg)
+	e.an.nameBuses(c)
 }
 
 func firstChordOf(s *Song) theory.Chord {
@@ -429,6 +431,7 @@ func (e *Engine) setPatternLocked(p Pattern) {
 	e.song = ns
 	e.gridProg = p.Progression
 	e.firstChord = firstChordOf(ns)
+	e.an.nameBuses(ns)
 	e.mu.Unlock()
 }
 
@@ -653,6 +656,7 @@ func (e *Engine) renderChunk(out [][2]float32) {
 			c := float32(e.clickBuf[i])
 			out[i] = [2]float32{c, c}
 		}
+		e.an.observeIdle(out) // analysis hook
 		return
 	}
 	// Each instrument runs through its own chain, the sum through the master chain.
@@ -668,6 +672,7 @@ func (e *Engine) renderChunk(out [][2]float32) {
 				c.Process(buf)
 			}
 		}
+		e.an.observeBus(slot, buf) // analysis hook: bus tap after its chain (first MaxBuses instruments)
 		for i := range buf {
 			mixBus[i][0] += buf[i][0]
 			mixBus[i][1] += buf[i][1]
@@ -684,9 +689,11 @@ func (e *Engine) renderChunk(out [][2]float32) {
 			c.Process(mixBus)
 		}
 	}
+	e.an.observePre(mixBus) // analysis hook: pre-limiter master tap, after the master chain
 	for i := range mixBus {
 		l, r := e.lim.process(float64(mixBus[i][0]), float64(mixBus[i][1]))
 		c := e.clickBuf[i]
 		out[i] = [2]float32{float32(l + c), float32(r + c)}
 	}
+	e.an.observePost(out, e.lim.takeReduction()) // analysis hook: post-limiter tap + scope ring
 }

@@ -28,6 +28,7 @@ type rain struct {
 	base
 	sr       float64
 	noise    Noise
+	seed     uint64
 	bedLP    [2]SVF
 	bedHP    [2]SVF
 	drops    [rainVoices]rainDrop
@@ -36,7 +37,7 @@ type rain struct {
 
 func init() {
 	RegisterEffect("rain", func(sr float64) Effect {
-		r := &rain{sr: sr, noise: NewNoise(0x5a17), lastBrig: -1}
+		r := &rain{sr: sr, noise: NewNoise(0x5a17), seed: 0x5a17, lastBrig: -1}
 		r.init("rain", Texture,
 			ParamSpec{Name: "density", Label: "Density", Min: 0, Max: 1, Default: 0.5},
 			ParamSpec{Name: "intensity", Label: "Intensity", Min: 0, Max: 1, Default: 0.5},
@@ -47,9 +48,10 @@ func init() {
 }
 
 // SetSeed reseeds the noise source.
-func (r *rain) SetSeed(seed uint64) { r.noise = NewNoise(seed) }
+func (r *rain) SetSeed(seed uint64) { r.seed, r.noise = seed, NewNoise(seed) }
 
 func (r *rain) Reset() {
+	r.noise = NewNoise(r.seed)
 	for c := range r.bedLP {
 		r.bedLP[c].Reset()
 		r.bedHP[c].Reset()

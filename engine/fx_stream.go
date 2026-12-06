@@ -45,6 +45,7 @@ type stream struct {
 	base
 	sr      float64
 	noise   Noise
+	seed    uint64
 	bubbles [streamVoices]streamBubble
 	bursts  [streamBursts]streamBurst
 	bed     [2]SVF
@@ -58,7 +59,7 @@ type stream struct {
 
 func init() {
 	RegisterEffect("stream", func(sr float64) Effect {
-		s := &stream{sr: sr, noise: NewNoise(0x57e4)}
+		s := &stream{sr: sr, noise: NewNoise(0x57e4), seed: 0x57e4}
 		s.init("stream", Texture,
 			ParamSpec{Name: "flow", Label: "Flow", Min: 0, Max: 1, Default: 0.5},
 			ParamSpec{Name: "size", Label: "Bubble size", Min: 0, Max: 1, Default: 0.4},
@@ -71,9 +72,10 @@ func init() {
 }
 
 // SetSeed reseeds the noise source.
-func (s *stream) SetSeed(seed uint64) { s.noise = NewNoise(seed) }
+func (s *stream) SetSeed(seed uint64) { s.seed, s.noise = seed, NewNoise(seed) }
 
 func (s *stream) Reset() {
+	s.noise = NewNoise(s.seed)
 	for c := range s.bed {
 		s.bed[c].Reset()
 		s.far[c].Reset()
@@ -82,7 +84,7 @@ func (s *stream) Reset() {
 	s.bursts = [streamBursts]streamBurst{}
 	s.lfo = [3]gustLFO{}
 	s.count = 0
-	s.gain = [2]float64{}
+	s.gain, s.target = [2]float64{}, [2]float64{}
 	s.spawned = 0
 }
 

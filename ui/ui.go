@@ -22,7 +22,13 @@ const (
 // Build creates the main window content for e. The returned stop function
 // ends the playhead polling goroutine; call it when the window closes.
 func Build(win fyne.Window, e *engine.Engine) (content fyne.CanvasObject, stop func()) {
+	content, stop, _ = build(win, e)
+	return content, stop
+}
+
+func build(win fyne.Window, e *engine.Engine) (content fyne.CanvasObject, stop func(), vis *visuals) {
 	params := e.Params()
+	vis = newVisuals(e)
 
 	playBtn := newButton(playLabel, nil)
 	togglePlay := func() {
@@ -71,8 +77,9 @@ func Build(win fyne.Window, e *engine.Engine) (content fyne.CanvasObject, stop f
 		widget.NewCard("Chords", "", chordsPanel(e)),
 		widget.NewCard("Drums", "", drumsPanel(e)),
 	)
-	top := container.NewVBox(transport, swingRow, metRow, widget.NewSeparator())
+	top := container.NewVBox(transport, vis.transportStrip(), swingRow, metRow, widget.NewSeparator())
 	body := container.NewVBox(
+		widget.NewCard("Visuals", "", vis.card()),
 		widget.NewCard("Pattern", "", container.NewVBox(grid.obj, progressionPanel(e, togglePlay))),
 		panels,
 		widget.NewCard("Effects", "", newEffectsPanel(e)),
@@ -92,12 +99,14 @@ func Build(win fyne.Window, e *engine.Engine) (content fyne.CanvasObject, stop f
 			}
 		}
 	}()
+	stopVis := vis.start()
 	var closed bool
 	win.Resize(fyne.NewSize(1000, 720))
 	return container.NewBorder(top, nil, nil, nil, container.NewVScroll(body)), func() {
 		if !closed {
 			closed = true
+			stopVis()
 			close(done)
 		}
-	}
+	}, vis
 }
