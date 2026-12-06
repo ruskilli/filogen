@@ -308,6 +308,8 @@ func jobs() []job {
 	rainWind := append(engine.DefaultMasterChain(),
 		fx("rain", map[string]float64{"density": 0.5, "intensity": 0.5, "brightness": 0.5, "mix": 0.5}),
 		fx("wind", map[string]float64{"strength": 0.5, "gustiness": 0.6, "pitch": 500, "mix": 0.5}))
+	streamBg := append(engine.DefaultMasterChain(),
+		fx("stream", map[string]float64{"mix": 0.3}))
 	return []job{
 		{"01-kick.wav", oneShot("kick")},
 		{"02-snare.wav", oneShot("snare")},
@@ -337,5 +339,7 @@ func jobs() []job {
 		{"24-fx-wind.wav", textureSolo(8, fx("wind", map[string]float64{"mix": 1}))},
 		{"25-fx-vinyl.wav", textureSolo(8, fx("vinyl", map[string]float64{"crackle": 0.5, "dust": 0.4, "hiss": 0.5, "rumble": 0.3, "mix": 1}))},
 		{"26-mix-rain-wind.wav", mix(4, chains{engine.Master: rainWind})},
+		{"27-fx-stream.wav", textureSolo(8, fx("stream", map[string]float64{"mix": 1}))},
+		{"28-mix-stream.wav", mix(4, chains{engine.Master: streamBg})},
 	}
 }
