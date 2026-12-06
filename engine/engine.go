@@ -101,6 +101,7 @@ type Engine struct {
 	chainMu    sync.Mutex // guards chainSpecs; never taken on the audio goroutine
 	chainSpecs map[int]ChainSpec
 	chainTab   atomic.Pointer[map[int]*Chain] // key 0 = master, else instrument ID
+	mute       muteState                      // per-channel mute/solo, see mute.go
 
 	// audio-goroutine state
 	snapSong    *Song
@@ -505,6 +506,7 @@ func (e *Engine) offlineCopy() *Engine {
 	e.mu.Unlock()
 	sess.Metronome = MetronomeParams{Level: sess.Metronome.Level}
 	c.sess = sess
+	c.mute.tab.Store(e.mute.tab.Load()) // exports hear what the user hears
 	return c
 }
 
@@ -603,6 +605,13 @@ func (e *Engine) renderChunk(out [][2]float32) {
 		clear(e.buses[slot][:n])
 	}
 	active := false
+	muteTab := e.mute.tab.Load()
+	for i, ch := range e.chans {
+		ch.gainWant = 0
+		if muteTab.audible(i) && i < len(s.Channels) {
+			ch.gainWant = s.Channels[i].Gain()
+		}
+	}
 	for i := 0; i < n; i++ {
 		if e.running {
 			if e.counting.Load() {
@@ -642,8 +651,10 @@ func (e *Engine) renderChunk(out [][2]float32) {
 		active = true
 		for _, ch := range e.chans {
 			ch.stepPan()
+			mg := ch.stepMute() // mute/solo ramp, see mute.go
 			for _, v := range ch.voices {
 				l, r := v.next()
+				l, r = l*mg, r*mg
 				if v.isMono() {
 					l, r = l*ch.mgl, r*ch.mgr
 				} else {

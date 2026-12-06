@@ -67,6 +67,8 @@ type filoFile struct {
 type filoChannel struct {
 	Name string  `json:"name"`
 	Pan  float64 `json:"pan"`
+	// Volume is the optional channel fader gain; absent means 1.
+	Volume float64 `json:"volume,omitempty"`
 }
 
 type filoInstrument struct {
@@ -124,7 +126,7 @@ func MarshalFilo(s *Song) ([]byte, error) {
 		Patterns:    map[string]filoPattern{},
 	}
 	for _, c := range s.Channels {
-		f.Channels = append(f.Channels, filoChannel{Name: c.Name, Pan: c.Pan})
+		f.Channels = append(f.Channels, filoChannel{Name: c.Name, Pan: c.Pan, Volume: filoVolume(c)})
 	}
 	for _, in := range s.Instruments {
 		params := in.Params
@@ -191,7 +193,7 @@ func UnmarshalFilo(data []byte) (*Song, error) {
 		s.RowsPerBeat = DefaultRowsPerBeat
 	}
 	for _, c := range f.Channels {
-		s.Channels = append(s.Channels, ChannelSettings{Name: c.Name, Pan: c.Pan})
+		s.Channels = append(s.Channels, ChannelSettings{Name: c.Name, Pan: c.Pan, Volume: c.Volume})
 	}
 	ids := make([]string, 0, len(f.Instruments))
 	for k := range f.Instruments {
@@ -375,4 +377,12 @@ func backslashes(data []byte, i int) int {
 		n++
 	}
 	return n
+}
+
+// filoVolume is the volume to store: omitted (0) at unity.
+func filoVolume(c ChannelSettings) float64 {
+	if g := c.Gain(); g != 1 {
+		return g
+	}
+	return 0
 }

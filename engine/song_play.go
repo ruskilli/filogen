@@ -182,10 +182,13 @@ type channel struct {
 
 	defPan, pan, panTarget float64
 	mgl, mgr, sgl, sgr     float64
+
+	mg       float64 // smoothed mute/solo/volume gain (mute.go)
+	gainWant float64 // its target
 }
 
 func newChannel(defPan float64) *channel {
-	c := &channel{defPan: defPan}
+	c := &channel{defPan: defPan, mg: 1, gainWant: 1}
 	c.resetState()
 	return c
 }
