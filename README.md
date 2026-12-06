@@ -25,6 +25,7 @@ right toolchain automatically.
     go run ./cmd/filogen                      # GUI
     go run ./cmd/filogen-render -bars 8 -bpm 80 -out demo.wav
     go run ./cmd/filogen-render -bars 8 -out demo.mp3   # format from extension
+    go run ./cmd/filogen-render -song songs/twelve-eight.filo -bars 4 -out groove.wav   # a .filo song
 
 Export formats (`export/`): `.wav` (16-bit stereo), `.mp3` (128 kbps CBR, no ID3 tags,
 encoded by pure-Go [shine-mp3](https://github.com/braheezy/shine-mp3), LGPL-2) and
