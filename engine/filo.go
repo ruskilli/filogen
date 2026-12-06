@@ -77,10 +77,10 @@ type filoFile struct {
 	Instruments map[string]filoInstrument `json:"instruments"`
 	Master      ChainSpec                 `json:"master"`
 	// MasterBypass is optional: true when the whole master chain is off.
-	MasterBypass bool `json:"master_bypass,omitempty"`
-	Order       []string                  `json:"order"`
-	Patterns    map[string]filoPattern    `json:"patterns"`
-	Grid        *filoGrid                 `json:"grid,omitempty"`
+	MasterBypass bool                   `json:"master_bypass,omitempty"`
+	Order        []string               `json:"order"`
+	Patterns     map[string]filoPattern `json:"patterns"`
+	Grid         *filoGrid              `json:"grid,omitempty"`
 }
 
 type filoGrid struct {
@@ -153,7 +153,7 @@ func MarshalFilo(s *Song) ([]byte, error) {
 	f := filoFile{
 		Format: FiloFormat, Version: FiloVersion, Title: s.Title, BPM: s.BPM,
 		RowsPerBeat: s.RowsPerBeat, BeatsPerBar: s.BeatsPerBar, Swing: s.Swing, SwingGrid: s.SwingGrid.String(), Transpose: s.Transpose,
-		Master:      nonNil(s.Master), MasterBypass: s.MasterBypass,
+		Master: nonNil(s.Master), MasterBypass: s.MasterBypass,
 		Instruments: map[string]filoInstrument{},
 		Patterns:    map[string]filoPattern{},
 	}

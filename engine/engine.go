@@ -99,7 +99,7 @@ type Engine struct {
 
 	chainMu    sync.Mutex // guards chainSpecs; never taken on the audio goroutine
 	chainSpecs map[int]ChainSpec
-	chainOff   map[int]bool // whole-chain bypass by key; guarded by chainMu
+	chainOff   map[int]bool                   // whole-chain bypass by key; guarded by chainMu
 	chainTab   atomic.Pointer[map[int]*Chain] // key 0 = master, else instrument ID
 	mute       muteState                      // per-channel mute/solo, see mute.go
 
