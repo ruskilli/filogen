@@ -101,6 +101,7 @@ func (e *Engine) updateChains(specs map[int]ChainSpec, replaceAll bool) (map[int
 		if err != nil {
 			return nil, err
 		}
+		c.initOff(e.chainOff[key])
 		built[key], norm[key] = c, n
 	}
 	tab := map[int]*Chain{}
@@ -260,4 +261,57 @@ func (e *Engine) liveEffect(key int, t ChainTarget, slot int) (Effect, error) {
 		return nil, fmt.Errorf("engine: %s chain has no slot %d", t, slot)
 	}
 	return c.Effect(slot), nil
+}
+
+// applyChainOff sets the whole-chain bypass of every live chain from
+// chainOff (the song's flags); the audio goroutine crossfades to it.
+func (e *Engine) applyChainOff() {
+	e.chainMu.Lock()
+	defer e.chainMu.Unlock()
+	if p := e.chainTab.Load(); p != nil {
+		for k, c := range *p {
+			c.SetOff(e.chainOff[k])
+		}
+	}
+}
+
+// SetInstrumentChainBypass switches the whole chain of one instrument off
+// (true) or on. The flag is a song setting (saved in .filo) and survives
+// edits of the chain. Switching crossfades dry and chain output over
+// ChainFadeSeconds; a switched-off chain keeps processing, so its effects
+// stay warm (see Chain).
+func (e *Engine) SetInstrumentChainBypass(id int, on bool) error {
+	found := false
+	err := e.UpdateSong(func(s *Song) {
+		for i := range s.Instruments {
+			if s.Instruments[i].ID == id {
+				s.Instruments[i].ChainBypass = on
+				found = true
+			}
+		}
+	})
+	if err == nil && !found {
+		err = fmt.Errorf("engine: no instrument %02X", id)
+	}
+	return err
+}
+
+// InstrumentChainBypass reports whether the chain of instrument id is switched off.
+func (e *Engine) InstrumentChainBypass(id int) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	in := e.song.Instrument(id)
+	return in != nil && in.ChainBypass
+}
+
+// SetMasterChainBypass switches the whole master chain off or on.
+func (e *Engine) SetMasterChainBypass(on bool) {
+	_ = e.UpdateSong(func(s *Song) { s.MasterBypass = on })
+}
+
+// MasterChainBypass reports whether the master chain is switched off.
+func (e *Engine) MasterChainBypass() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.song.MasterBypass
 }

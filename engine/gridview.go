@@ -128,8 +128,9 @@ func applyGridPattern(s *Song, p Pattern) {
 		_ = s.SetChannelCount(defaultChannelCount)
 	}
 	ids := map[string]uint8{}
-	for _, t := range []string{TypeKick, TypeSnare, TypeHat, TypeBass, TypeChords} {
-		ids[t] = gridInstrumentID(s, t)
+	for ch := ChanKick; ch <= ChanChords; ch++ {
+		t := gridChannelType[ch]
+		ids[t] = gridChannelInstrument(s, ch, t, true)
 	}
 	idx := gridPatternIndex(s)
 	pat := s.Patterns[idx].Clone()

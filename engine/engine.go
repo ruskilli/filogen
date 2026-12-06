@@ -99,6 +99,7 @@ type Engine struct {
 
 	chainMu    sync.Mutex // guards chainSpecs; never taken on the audio goroutine
 	chainSpecs map[int]ChainSpec
+	chainOff   map[int]bool                   // whole-chain bypass by key; guarded by chainMu
 	chainTab   atomic.Pointer[map[int]*Chain] // key 0 = master, else instrument ID
 	mute       muteState                      // per-channel mute/solo, see mute.go
 
@@ -228,13 +229,19 @@ func (e *Engine) setSongLocked(s *Song) error {
 		return err
 	}
 	specs := map[int]ChainSpec{0: c.Master}
+	off := map[int]bool{0: c.MasterBypass}
 	for _, in := range c.Instruments {
 		specs[in.ID] = in.Chain
+		off[in.ID] = in.ChainBypass
 	}
+	e.chainMu.Lock()
+	e.chainOff = off
+	e.chainMu.Unlock()
 	norm, err := e.updateChains(specs, true)
 	if err != nil {
 		return err
 	}
+	e.applyChainOff()
 	c.Master = norm[0]
 	for i := range c.Instruments {
 		c.Instruments[i].Chain = norm[c.Instruments[i].ID]

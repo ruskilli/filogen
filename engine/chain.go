@@ -58,8 +58,41 @@ type chainSlot struct {
 // Parameter and bypass changes are atomic and safe while Process runs on
 // another goroutine; the effect list itself is fixed (build a new Chain to
 // change it). Process does not allocate.
+//
+// The whole chain can be switched off (SetOff) for a click-free dry/wet
+// crossfade of ChainFadeSeconds. Policy: a switched-off chain keeps
+// processing (its output is just not heard), so effect state and tails are
+// live and switching back on is seamless; the cost is that bypassing saves
+// no CPU.
 type Chain struct {
 	slots []chainSlot
+
+	off atomic.Bool
+	// mix is the audible wet amount 0..1; scratch holds the dry input while
+	// the chain is not fully on. Both belong to the audio goroutine.
+	mix     float32
+	scratch [][2]float32
+}
+
+// ChainFadeSeconds is the dry/wet crossfade time when a chain is switched
+// on or off.
+const ChainFadeSeconds = 0.008
+
+// SetOff switches the whole chain off (true: the dry signal is heard) or on.
+func (c *Chain) SetOff(off bool) { c.off.Store(off) }
+
+// Off reports whether the chain is switched off.
+func (c *Chain) Off() bool { return c.off.Load() }
+
+// initOff sets the off flag and jumps the crossfade to it (for a freshly
+// built chain, which has nothing to crossfade from).
+func (c *Chain) initOff(off bool) {
+	c.off.Store(off)
+	if off {
+		c.mix = 0
+	} else {
+		c.mix = 1
+	}
 }
 
 // BuildChain instantiates the effects of spec and returns the chain together
@@ -107,6 +140,38 @@ func (c *Chain) SetBypass(slot int, on bool) { c.slots[slot].bypass.Store(on) }
 
 // Process runs buf through every non-bypassed effect, in place.
 func (c *Chain) Process(buf [][2]float32) {
+	target := float32(1)
+	if c.off.Load() {
+		target = 0
+	}
+	if target == 1 && c.mix == 1 {
+		c.run(buf)
+		return
+	}
+	// Not fully on: keep the dry signal, run the effects (see Chain) and
+	// crossfade per sample.
+	if cap(c.scratch) < len(buf) {
+		c.scratch = make([][2]float32, len(buf))
+	}
+	dry := c.scratch[:len(buf)]
+	copy(dry, buf)
+	c.run(buf)
+	step := float32(1 / (ChainFadeSeconds * SampleRate))
+	m := c.mix
+	for i := range buf {
+		switch {
+		case m < target:
+			m = min(target, m+step)
+		case m > target:
+			m = max(target, m-step)
+		}
+		buf[i][0] = dry[i][0] + (buf[i][0]-dry[i][0])*m
+		buf[i][1] = dry[i][1] + (buf[i][1]-dry[i][1])*m
+	}
+	c.mix = m
+}
+
+func (c *Chain) run(buf [][2]float32) {
 	for i := range c.slots {
 		if !c.slots[i].bypass.Load() {
 			c.slots[i].eff.Process(buf)
