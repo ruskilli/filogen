@@ -50,6 +50,7 @@
       "name": "hat",
       "type": "hat",
       "params": {
+        "choke": 1,
         "level": 0.6
       },
       "chain": []

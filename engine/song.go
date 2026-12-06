@@ -94,10 +94,10 @@ const (
 	TypeChords = "chords"
 )
 
-// InstrumentTypes lists every instrument type: kick, snare, hat, bass and the
-// registered tone generators.
+// InstrumentTypes lists every instrument type: kick, snare, hat, bass, the
+// registered drum voices (DrumVoiceTypes) and the registered tone generators.
 func InstrumentTypes() []string {
-	return append([]string{TypeKick, TypeSnare, TypeHat, TypeBass}, ToneTypes()...)
+	return append(append([]string{TypeKick, TypeSnare, TypeHat, TypeBass}, DrumVoiceTypes()...), ToneTypes()...)
 }
 
 // canonicalInstrument converts the legacy type "chords" (+ "mode" param) to
@@ -553,7 +553,7 @@ func InstrumentParamSpecs(typ string) []InstParamSpec {
 	case TypeSnare:
 		return []InstParamSpec{{"level", 0, 1, 0.7}}
 	case TypeHat:
-		return []InstParamSpec{{"level", 0, 1, 0.6}}
+		return []InstParamSpec{{"level", 0, 1, 0.6}, chokeSpec(TypeHat)}
 	case TypeBass:
 		return []InstParamSpec{
 			{"waveform", 0, 3, float64(Saw)},
@@ -566,6 +566,9 @@ func InstrumentParamSpecs(typ string) []InstParamSpec {
 		}
 	case TypeChords:
 		return toneParamSpecs("keys")
+	}
+	if isDrumVoiceType(typ) {
+		return drumVoiceParamSpecs(typ)
 	}
 	return toneParamSpecs(typ)
 }
