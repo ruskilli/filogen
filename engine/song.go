@@ -760,3 +760,18 @@ func DefaultSong() *Song {
 	applyGridPattern(s, DefaultPattern())
 	return s
 }
+
+// EmptySong is the blank song File → New starts from: the channels and
+// instruments of DefaultSong, one pattern of the default length with every
+// cell empty and a Cmaj7 placeholder in all four bars, so the chord row works
+// as soon as the user adds chord steps. It is titled "untitled".
+func EmptySong() *Song {
+	s := skeletonSong()
+	s.Title = "untitled"
+	var p Pattern
+	for i := range p.Progression {
+		p.Progression[i] = theory.MustParseChord("Cmaj7")
+	}
+	applyGridPattern(s, p)
+	return s
+}

@@ -139,10 +139,15 @@ func (f *songFile) example(name string) {
 	})
 }
 
-// reset replaces the song with the default one and forgets the path.
+// reset replaces the song with an empty one, clears mute/solo and forgets the
+// path.
 func (f *songFile) reset() error {
-	if err := f.e.SetSong(engine.DefaultSong()); err != nil {
+	if err := f.e.SetSong(engine.EmptySong()); err != nil {
 		return err
+	}
+	f.e.ClearSolo()
+	for ch := range f.e.Song().Channels {
+		f.e.SetChannelMute(ch, false)
 	}
 	f.path = ""
 	f.saved = f.snapshot()

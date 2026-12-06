@@ -190,7 +190,7 @@ func MarshalFilo(s *Song) ([]byte, error) {
 		}
 		f.Patterns[hexID(p.ID)] = fp
 	}
-	if !s.grid.empty() {
+	if !s.grid.empty() || s.progUnpinned() {
 		g := &filoGrid{}
 		for i, b := range s.grid.Bass {
 			if b.On && b.Degree != 0 {
@@ -200,7 +200,7 @@ func MarshalFilo(s *Song) ([]byte, error) {
 				g.PushSteps = append(g.PushSteps, i)
 			}
 		}
-		if s.grid.HasProg && s.grid.hasStep0() {
+		if s.grid.HasProg && (s.grid.hasStep0() || s.progUnpinned()) {
 			for _, c := range s.grid.Prog {
 				g.BarChords = append(g.BarChords, c.Symbol)
 			}

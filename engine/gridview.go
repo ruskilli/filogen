@@ -70,6 +70,23 @@ func (s *Song) snapStep0() {
 	}
 }
 
+// progUnpinned reports whether the song carries a progression in its hints
+// that the cells do not show: some bar has no chord on its first row (an empty
+// song, or a chord row that starts later in the bar). Such a progression is
+// saved in the .filo "grid" section, else it would be lost on load.
+func (s *Song) progUnpinned() bool {
+	if !s.grid.HasProg || len(s.Channels) <= ChanChords || len(s.Order) == 0 || len(s.Patterns) == 0 {
+		return false
+	}
+	pat := s.Patterns[gridPatternIndex(s)]
+	for b := 0; b < BarsPerLoop && b*gridSteps < pat.Rows; b++ {
+		if !pat.Cells[b*gridSteps][ChanChords].HasChord() {
+			return true
+		}
+	}
+	return false
+}
+
 // hasStep0 reports whether any bar's first row hides the bar chord.
 func (h gridHints) hasStep0() bool {
 	for _, c := range h.Step0 {
