@@ -63,74 +63,119 @@ func chordStepFromLabel(l string, old engine.ChordStep) engine.ChordStep {
 	return engine.ChordStep{On: true, Length: n, Push: push, Strum: old.Strum}
 }
 
-// stepGrid is the 16-step editor plus its playhead row.
+// cycleButton is a compact button that advances through a fixed list of
+// labels on tap and steps backwards on secondary tap.
+type cycleButton struct {
+	widget.Button
+	back func()
+}
+
+func newCycleButton(text string, next, back func()) *cycleButton {
+	b := &cycleButton{back: back}
+	b.Text = text
+	b.Importance = widget.LowImportance
+	b.OnTapped = next
+	b.ExtendBaseWidget(b)
+	return b
+}
+
+// TappedSecondary implements fyne.SecondaryTappable.
+func (b *cycleButton) TappedSecondary(*fyne.PointEvent) { b.back() }
+
+// MinSize keeps the cell narrow so 16 columns fit.
+func (b *cycleButton) MinSize() fyne.Size { return fyne.NewSize(30, b.Button.MinSize().Height) }
+
+// cycler wires a cycleButton to a label list; get/set translate the label.
+func cycler(labels []string, current string, apply func(label string)) *cycleButton {
+	idx := 0
+	for i, l := range labels {
+		if l == current {
+			idx = i
+		}
+	}
+	var b *cycleButton
+	step := func(d int) {
+		idx = (idx + d + len(labels)) % len(labels)
+		b.SetText(labels[idx])
+		apply(labels[idx])
+	}
+	b = newCycleButton(labels[idx], func() { step(1) }, func() { step(-1) })
+	return b
+}
+
+// stepGrid is the 16-step editor. Each column has a background that shows
+// the beat grouping and, for the current step, the playhead.
 type stepGrid struct {
-	obj      fyne.CanvasObject
-	playhead [engine.StepsPerBar]*canvas.Rectangle
-	last     int
+	obj  fyne.CanvasObject
+	cols [engine.StepsPerBar]*canvas.Rectangle
+	last int
 }
 
 func newStepGrid(e *engine.Engine) *stepGrid {
 	g := &stepGrid{last: -1}
 	pat := e.Pattern()
-
-	head := []fyne.CanvasObject{widget.NewLabel("")}
-	for i := range g.playhead {
-		r := canvas.NewRectangle(idleColor(i))
-		r.SetMinSize(fyne.NewSize(0, 6))
-		g.playhead[i] = r
-		head = append(head, r)
+	n := engine.StepsPerBar
+	// row puts a fixed-width name column left of the 16 step cells.
+	row := func(name string, cells []fyne.CanvasObject) fyne.CanvasObject {
+		l := widget.NewLabelWithStyle(name, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+		return container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(56, 32), l), nil,
+			container.NewGridWithColumns(n, cells...))
 	}
-	rows := []fyne.CanvasObject{container.NewGridWithColumns(engine.StepsPerBar+1, head...)}
+
+	cell := func(i int, o fyne.CanvasObject) fyne.CanvasObject {
+		return container.NewStack(g.cols[i], o)
+	}
+	for i := range g.cols {
+		g.cols[i] = canvas.NewRectangle(idleColor(i))
+	}
+
+	var head []fyne.CanvasObject
+	for i := 0; i < engine.StepsPerBar; i++ {
+		head = append(head, cell(i, widget.NewLabelWithStyle(strconv.Itoa(i+1), fyne.TextAlignCenter, fyne.TextStyle{})))
+	}
+	rows := []fyne.CanvasObject{row("", head)}
 
 	toggleRow := func(name string, get func(*engine.Pattern, int) *bool) {
-		objs := []fyne.CanvasObject{widget.NewLabel(name)}
+		var objs []fyne.CanvasObject
 		for i := 0; i < engine.StepsPerBar; i++ {
 			i := i
 			c := widget.NewCheck("", func(on bool) {
 				e.UpdatePattern(func(p *engine.Pattern) { *get(p, i) = on })
 			})
 			c.Checked = *get(&pat, i)
-			objs = append(objs, container.NewCenter(c))
+			objs = append(objs, cell(i, container.NewCenter(c)))
 		}
-		rows = append(rows, container.NewGridWithColumns(engine.StepsPerBar+1, objs...))
+		rows = append(rows, row(name, objs))
 	}
 	toggleRow("Kick", func(p *engine.Pattern, i int) *bool { return &p.Kick[i] })
 	toggleRow("Snare", func(p *engine.Pattern, i int) *bool { return &p.Snare[i] })
 	toggleRow("Hat", func(p *engine.Pattern, i int) *bool { return &p.Hat[i] })
 
-	bassObjs := []fyne.CanvasObject{widget.NewLabel("Bass")}
+	var bassObjs, chordObjs []fyne.CanvasObject
 	for i := 0; i < engine.StepsPerBar; i++ {
 		i := i
-		s := widget.NewSelect(bassNoteLabels, func(l string) {
+		bassObjs = append(bassObjs, cell(i, cycler(bassNoteLabels, bassLabel(pat.Bass[i]), func(l string) {
 			e.UpdatePattern(func(p *engine.Pattern) { p.Bass[i] = bassStep(l) })
-		})
-		s.Selected = bassLabel(pat.Bass[i])
-		bassObjs = append(bassObjs, s)
-	}
-	rows = append(rows, container.NewGridWithColumns(engine.StepsPerBar+1, bassObjs...))
-
-	chordObjs := []fyne.CanvasObject{widget.NewLabel("Chord")}
-	for i := 0; i < engine.StepsPerBar; i++ {
-		i := i
-		s := widget.NewSelect(chordStepLabels, func(l string) {
+		})))
+		chordObjs = append(chordObjs, cell(i, cycler(chordStepLabels, chordStepLabel(pat.ChordSteps[i]), func(l string) {
 			e.UpdatePattern(func(p *engine.Pattern) { p.ChordSteps[i] = chordStepFromLabel(l, p.ChordSteps[i]) })
-		})
-		s.Selected = chordStepLabel(pat.ChordSteps[i])
-		chordObjs = append(chordObjs, s)
+		})))
 	}
-	rows = append(rows, container.NewGridWithColumns(engine.StepsPerBar+1, chordObjs...))
+	rows = append(rows, row("Bass", bassObjs), row("Chord", chordObjs))
 
 	g.obj = container.NewVBox(rows...)
 	return g
 }
 
+// idleColor alternates the background per beat so groups of four steps stand out.
 func idleColor(step int) color.Color {
-	if step%4 == 0 {
-		return color.NRGBA{R: 90, G: 90, B: 110, A: 255}
+	if (step/4)%2 == 0 {
+		return color.NRGBA{R: 255, G: 255, B: 255, A: 18}
 	}
-	return color.NRGBA{R: 55, G: 55, B: 70, A: 255}
+	return color.NRGBA{R: 255, G: 255, B: 255, A: 4}
 }
+
+var playheadColor = color.NRGBA{R: 255, G: 170, B: 80, A: 110}
 
 // setStep highlights the given step (-1 clears). Call on the UI goroutine.
 func (g *stepGrid) setStep(step int) {
@@ -138,12 +183,12 @@ func (g *stepGrid) setStep(step int) {
 		return
 	}
 	if g.last >= 0 {
-		g.playhead[g.last].FillColor = idleColor(g.last)
-		g.playhead[g.last].Refresh()
+		g.cols[g.last].FillColor = idleColor(g.last)
+		g.cols[g.last].Refresh()
 	}
 	if step >= 0 {
-		g.playhead[step].FillColor = color.NRGBA{R: 255, G: 170, B: 80, A: 255}
-		g.playhead[step].Refresh()
+		g.cols[step].FillColor = playheadColor
+		g.cols[step].Refresh()
 	}
 	g.last = step
 }

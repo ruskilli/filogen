@@ -6,7 +6,6 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/widget"
 )
 
@@ -49,8 +48,9 @@ func newControl(label string, m sliderMap, initial float64, format string, onCha
 		onChange(v)
 	}
 	val.SetText(fmt.Sprintf(format, initial))
-	row := container.New(layout.NewBorderLayout(nil, nil, widget.NewLabel(label), val),
-		widget.NewLabel(label), val, s)
+	lbl := container.NewGridWrap(fyne.NewSize(66, 36), widget.NewLabel(label))
+	valBox := container.NewGridWrap(fyne.NewSize(66, 36), val)
+	row := container.NewBorder(nil, nil, lbl, valBox, s)
 	return control{obj: row, set: func(v float64) { s.SetValue(m.fromValue(v)) }}
 }
 

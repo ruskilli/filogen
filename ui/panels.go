@@ -93,7 +93,7 @@ func drumsPanel(e *engine.Engine) fyne.CanvasObject {
 func progressionPanel(e *engine.Engine) fyne.CanvasObject {
 	pat := e.Pattern()
 	status := widget.NewLabel("")
-	objs := []fyne.CanvasObject{widget.NewLabel("Chords")}
+	bars := make([]fyne.CanvasObject, 0, engine.BarsPerLoop)
 	for bar := 0; bar < engine.BarsPerLoop; bar++ {
 		bar := bar
 		s := widget.NewSelectEntry(engine.ChordPresets())
@@ -111,14 +111,16 @@ func progressionPanel(e *engine.Engine) fyne.CanvasObject {
 			return err
 		}
 		s.SetText(pat.Progression[bar].String())
-		objs = append(objs, s)
+		bars = append(bars, container.NewVBox(
+			widget.NewLabelWithStyle(fmt.Sprintf("Bar %d", bar+1), fyne.TextAlignLeading, fyne.TextStyle{Bold: true}), s))
 	}
 	tr := newControl("Transpose", linearMap(-6, 6), float64(pat.Transpose), "%+.0f", func(v float64) {
 		e.UpdatePattern(func(p *engine.Pattern) { p.Transpose = int(v + 0.5*sign(v)) })
 	})
+	title := widget.NewLabelWithStyle("Progression", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	row := container.NewBorder(nil, nil, nil, container.NewGridWrap(fyne.NewSize(260, 36), tr.obj),
-		container.NewGridWithColumns(engine.BarsPerLoop+1, objs...))
-	return container.NewVBox(row, status)
+		container.NewGridWithColumns(engine.BarsPerLoop, bars...))
+	return container.NewVBox(widget.NewSeparator(), title, row, status)
 }
 
 func sign(v float64) float64 {

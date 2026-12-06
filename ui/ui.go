@@ -59,15 +59,13 @@ func Build(win fyne.Window, e *engine.Engine) (content fyne.CanvasObject, stop f
 	metRow := container.NewGridWithColumns(3, metOn, metLevel.obj, countIn)
 
 	grid := newStepGrid(e)
-	panels := container.NewGridWithColumns(2,
+	panels := container.NewGridWithColumns(3,
 		widget.NewCard("Bass", "", bassPanel(e)),
 		widget.NewCard("Chords", "", chordsPanel(e)),
 		widget.NewCard("Drums", "", drumsPanel(e)),
 	)
+	top := container.NewVBox(transport, swingRow, metRow, widget.NewSeparator())
 	body := container.NewVBox(
-		transport,
-		swingRow,
-		metRow,
 		widget.NewCard("Pattern", "", container.NewVBox(grid.obj, progressionPanel(e))),
 		panels,
 		widget.NewCard("Effects", "", newEffectsPanel(e)),
@@ -88,7 +86,8 @@ func Build(win fyne.Window, e *engine.Engine) (content fyne.CanvasObject, stop f
 		}
 	}()
 	var closed bool
-	return container.NewVScroll(body), func() {
+	win.Resize(fyne.NewSize(1000, 720))
+	return container.NewBorder(top, nil, nil, nil, container.NewVScroll(body)), func() {
 		if !closed {
 			closed = true
 			close(done)

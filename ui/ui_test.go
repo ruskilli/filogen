@@ -2,6 +2,10 @@ package ui
 
 import (
 	"bytes"
+	"fyne.io/fyne/v2/container"
+	"image/png"
+	"math"
+	"os"
 	"testing"
 
 	"fyne.io/fyne/v2"
@@ -164,5 +168,57 @@ func TestChainEditorAddEditRemove(t *testing.T) {
 	}
 	if len(e.Chain(engine.Master)) == 0 {
 		t.Fatal("master chain must be untouched")
+	}
+}
+
+func collect[T any](root fyne.CanvasObject, out *[]T) {
+	if v, ok := root.(T); ok {
+		*out = append(*out, v)
+	}
+	var children []fyne.CanvasObject
+	switch o := root.(type) {
+	case *fyne.Container:
+		children = o.Objects
+	case *container.Scroll:
+		children = []fyne.CanvasObject{o.Content}
+	case fyne.Widget:
+		children = test.WidgetRenderer(o).Objects()
+	}
+	for _, c := range children {
+		collect(c, out)
+	}
+}
+
+func TestLayoutAndInitialValues(t *testing.T) {
+	a := test.NewApp()
+	defer a.Quit()
+	win := a.NewWindow("t")
+	e := engine.New()
+	content, stop := Build(win, e)
+	defer stop()
+
+	var scrolls []*container.Scroll
+	collect(content, &scrolls)
+	if len(scrolls) == 0 {
+		t.Fatal("content should contain a VScroll")
+	}
+	var entries []*widget.SelectEntry
+	collect(content, &entries)
+	if len(entries) != engine.BarsPerLoop {
+		t.Fatalf("progression entries = %d, want %d", len(entries), engine.BarsPerLoop)
+	}
+	c := newControl("Click", linearMap(0, 1), e.Params().Metronome.Level, "%.2f", func(float64) {})
+	var sliders []*widget.Slider
+	collect(c.obj, &sliders)
+	if got := linearMap(0, 1).toValue(sliders[0].Value); math.Abs(got-engine.New().Params().Metronome.Level) > 0.01 {
+		t.Fatalf("click slider = %v, want engine default", got)
+	}
+
+	if p := os.Getenv("FILOGEN_SHOT"); p != "" {
+		w := test.NewWindow(content)
+		w.Resize(fyne.NewSize(1000, 720))
+		f, _ := os.Create(p)
+		_ = png.Encode(f, w.Canvas().Capture())
+		f.Close()
 	}
 }
