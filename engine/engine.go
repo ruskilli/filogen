@@ -354,7 +354,7 @@ func paramsOf(s *Song, sess session) Params {
 		p.Bass = bassParamsOf(in.Params)
 	}
 	if in := s.firstOfType(TypeChords); in != nil {
-		p.Chords = chordParamsOf(in.Params)
+		p.Chords = chordParamsOf(in)
 	}
 	return p
 }
@@ -370,7 +370,9 @@ func writeParams(s *Song, p Params) {
 	set(TypeSnare, map[string]float64{"level": p.Drums.SnareLevel})
 	set(TypeHat, map[string]float64{"level": p.Drums.HatLevel})
 	set(TypeBass, bassParamMap(p.Bass))
-	set(TypeChords, chordParamMap(p.Chords))
+	if in := s.firstOfType(TypeChords); in != nil {
+		writeChordParams(in, p.Chords)
+	}
 }
 
 // Params returns a copy of the current parameters.

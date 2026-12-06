@@ -45,7 +45,7 @@ func (t ChainTarget) types() []string {
 	case Bass:
 		return []string{TypeBass}
 	case Chords:
-		return []string{TypeChords}
+		return ToneTypes()
 	}
 	return nil
 }

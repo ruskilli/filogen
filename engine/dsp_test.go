@@ -265,9 +265,12 @@ func TestChordModesSoundThenReleaseToSilence(t *testing.T) {
 	preset := theory.VoiceChord(theory.MustParseChord(ChordPresets()[0]), nil)
 	for _, mode := range []ChordMode{ChordPad, ChordKeys} {
 		t.Run(mode.String(), func(t *testing.T) {
-			var c chords
-			c.setParams(ChordDefaults(mode))
-			c.trigger(&preset, 0, 0)
+			g, err := NewToneGen(mode.toneType())
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := newChordLayer(g)
+			c.trigger(&preset, 0, 0, 1)
 			held := runFloat(secs(1), func() float64 {
 				l, r := c.next()
 				if math.IsNaN(l) || math.IsNaN(r) || math.IsInf(l, 0) || math.IsInf(r, 0) {
@@ -288,8 +291,8 @@ func TestChordModesSoundThenReleaseToSilence(t *testing.T) {
 			if peakOf(tail[len(tail)-secs(0.5):]) > 1e-9 {
 				t.Fatalf("%v chord not silent after release", mode)
 			}
-			for i := range c.voices {
-				if c.voices[i].active {
+			for i := range c.slots {
+				if c.slots[i].active {
 					t.Fatalf("%v voice %d still active after release", mode, i)
 				}
 			}

@@ -27,6 +27,9 @@ func instTypeOf(s string) instType {
 	case TypeChords:
 		return itChords
 	}
+	if IsToneType(s) {
+		return itChords
+	}
 	return itKick
 }
 
@@ -42,7 +45,8 @@ type voice struct {
 	snare *snare
 	hat   *hat
 	bass  *bass
-	chord *chords
+	chord *chordLayer
+	tone  string // tone type of a chord-layer voice
 }
 
 func newVoice(in *Instrument) *voice {
@@ -59,7 +63,11 @@ func newVoice(in *Instrument) *voice {
 	case itBass:
 		v.bass = &bass{}
 	case itChords:
-		v.chord = &chords{}
+		if g, err := NewToneGen(in.Type); err == nil {
+			v.chord, v.tone = newChordLayer(g), in.Type
+		} else {
+			v.typ, v.kick = itKick, &kick{noise: NewNoise(11)} // unreachable for validated songs
+		}
 	}
 	v.setParams(in)
 	return v
@@ -70,7 +78,7 @@ func (v *voice) setParams(in *Instrument) {
 	case itBass:
 		v.bass.setParams(bassParamsOf(in.Params))
 	case itChords:
-		v.chord.setParams(chordParamsOf(in.Params))
+		v.chord.setParams(in.Params)
 	default:
 		v.level = in.Params["level"]
 	}
@@ -287,7 +295,7 @@ func (e *Engine) rebind(s *Song) {
 		kept := ch.voices[:0]
 		for _, v := range ch.voices {
 			in := e.instByID[v.id]
-			if in == nil || instTypeOf(in.Type) != v.typ {
+			if in == nil || instTypeOf(in.Type) != v.typ || (v.typ == itChords && in.Type != v.tone) {
 				v.release()
 				if ch.cur == v {
 					ch.cur = nil
@@ -495,7 +503,7 @@ func (e *Engine) trigger(ch *channel, c Cell, vol int) {
 			if ch.hasLast {
 				prev = &ch.last
 			}
-			voicing = theory.VoiceChord(c.Chord, prev)
+			voicing = v.chord.voicing(c.Chord, prev)
 			ch.last, ch.hasLast = voicing, true
 			cc := c.Chord
 			e.lastChord.Store(&cc)
@@ -506,13 +514,12 @@ func (e *Engine) trigger(ch *channel, c Cell, vol int) {
 		}
 		ch.target = ch.pitch
 		v.chord.releaseAll()
-		v.chord.pitchMul = 1
 		v.chord.volMul = math.Max(vel, 1e-9)
 		strum := 0
 		if c.Fx == 'S' {
 			strum = int(c.FxParam)
 		}
-		v.chord.trigger(&voicing, s.Transpose, strum)
+		v.chord.trigger(&voicing, s.Transpose, strum, vel)
 		ch.hasNote = true
 	}
 }
@@ -527,7 +534,7 @@ func (e *Engine) applyPitch(ch *channel, off float64, direct bool) {
 	case itBass:
 		v.bass.setPitch(ch.pitch+off+float64(e.snapSong.Transpose), direct)
 	case itChords:
-		v.chord.pitchMul = math.Exp2((ch.pitch + off - ch.ref) / 12)
+		v.chord.setPitchOffset(ch.pitch + off - ch.ref)
 	}
 }
 

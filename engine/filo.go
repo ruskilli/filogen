@@ -15,6 +15,12 @@ package engine
 //	  "patterns": {"00": {"rows": ["C-4 01 40 ... | ... .. .. ...", ...]}}
 //	}
 //
+// Tonal instruments use their tone generator as type ("pad", "keys",
+// "epiano", ...; see ToneTypes and InstrumentParamSpecs). The legacy type
+// "chords" is still read, as an alias: with parameter "mode" 0 it becomes
+// "pad", otherwise (mode 1 or absent) "keys", and "mode" is dropped. Files
+// are always written with the new type names; the format version is unchanged.
+//
 // IDs (instruments, order, patterns) are two upper-case hex digits. Each
 // pattern row is one string in the cell grammar documented in cellfmt.go; all
 // rows of a pattern have the same number of channels, which must match the
@@ -198,20 +204,25 @@ func UnmarshalFilo(data []byte) (*Song, error) {
 		if !ok {
 			return nil, &FiloError{Msg: fmt.Sprintf("instrument ID %q is not two hex digits", k)}
 		}
-		if !slices.Contains(InstrumentTypes(), in.Type) {
+		legacyChords := in.Type == TypeChords
+		if !legacyChords && !slices.Contains(InstrumentTypes(), in.Type) {
 			return nil, &FiloError{Msg: fmt.Sprintf("instrument %s has unknown type %q", k, in.Type)}
 		}
 		known := map[string]bool{}
 		for _, sp := range InstrumentParamSpecs(in.Type) {
 			known[sp.Name] = true
 		}
+		if legacyChords {
+			known["mode"] = true
+		}
 		for name := range in.Params {
 			if !known[name] {
 				return nil, &FiloError{Msg: fmt.Sprintf("instrument %s (%s) has unknown parameter %q", k, in.Type, name)}
 			}
 		}
-		s.Instruments = append(s.Instruments, Instrument{ID: id, Name: in.Name, Type: in.Type,
-			Params: normalizeInstrumentParams(in.Type, in.Params), Chain: in.Chain})
+		typ, params := canonicalInstrument(in.Type, in.Params)
+		s.Instruments = append(s.Instruments, Instrument{ID: id, Name: in.Name, Type: typ,
+			Params: normalizeInstrumentParams(typ, params), Chain: in.Chain})
 	}
 	for _, k := range f.Order {
 		id, ok := parseHexID(k)

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sync"
 
 	"github.com/ruskilli/filogen/theory"
 )
@@ -43,6 +44,7 @@ import (
 //	     cell that names an instrument
 //	Pxy  pan slide per tick: x right, or (if x = 0) y left, in 1/32 units
 //	Sxx  strum for a chord cell: delay xx milliseconds between chord notes
+//	     (direction: instrument parameter strumdir)
 //
 // Pitch effects, L and S are ignored by drum instruments. Note and volume
 // semantics: a triggering note resets the channel volume to 64 unless the
@@ -79,18 +81,42 @@ const (
 	VolMax int8 = 64
 )
 
-// Instrument types.
+// Instrument types. Tonal instruments use the name of their tone generator
+// as type (see ToneTypes: "pad", "keys", "epiano", ...).
 const (
-	TypeKick   = "kick"
-	TypeSnare  = "snare"
-	TypeHat    = "hat"
-	TypeBass   = "bass"
+	TypeKick  = "kick"
+	TypeSnare = "snare"
+	TypeHat   = "hat"
+	TypeBass  = "bass"
+	// TypeChords is the legacy tonal type. An instrument of type "chords" with
+	// parameter mode 0 (Pad) or 1 (Keys, the default) is converted to type
+	// "pad" or "keys" when a song is normalized or a .filo file is read.
 	TypeChords = "chords"
 )
 
-// InstrumentTypes lists every instrument type.
+// InstrumentTypes lists every instrument type: kick, snare, hat, bass and the
+// registered tone generators.
 func InstrumentTypes() []string {
-	return []string{TypeKick, TypeSnare, TypeHat, TypeBass, TypeChords}
+	return append([]string{TypeKick, TypeSnare, TypeHat, TypeBass}, ToneTypes()...)
+}
+
+// canonicalInstrument converts the legacy type "chords" (+ "mode" param) to
+// "pad" or "keys" and drops the mode parameter. Other types pass through.
+func canonicalInstrument(typ string, params map[string]float64) (string, map[string]float64) {
+	if typ != TypeChords {
+		return typ, params
+	}
+	typ = "keys"
+	if v, ok := params["mode"]; ok && clamp(v, 0, 1) < 0.5 {
+		typ = "pad"
+	}
+	out := make(map[string]float64, len(params))
+	for k, v := range params {
+		if k != "mode" {
+			out[k] = v
+		}
+	}
+	return typ, out
 }
 
 // Cell is one pattern cell. Build cells with EmptyCell (the zero Cell has
@@ -286,7 +312,8 @@ func (s *Song) Pattern(id int) *TrackPattern {
 // firstOfType returns the first instrument of a type, or nil.
 func (s *Song) firstOfType(typ string) *Instrument {
 	for i := range s.Instruments {
-		if s.Instruments[i].Type == typ {
+		t := s.Instruments[i].Type
+		if t == typ || (typ == TypeChords && IsToneType(t)) {
 			return &s.Instruments[i]
 		}
 	}
@@ -334,6 +361,7 @@ func (s *Song) normalize() {
 	}
 	for i := range s.Instruments {
 		in := &s.Instruments[i]
+		in.Type, in.Params = canonicalInstrument(in.Type, in.Params)
 		in.Params = normalizeInstrumentParams(in.Type, in.Params)
 	}
 	for _, p := range s.Patterns {
@@ -475,8 +503,49 @@ type InstParamSpec struct {
 	Min, Max, Def float64
 }
 
-// InstrumentParamSpecs lists the parameters of an instrument type. The chords
-// "mode" (0 = Pad, 1 = Keys) selects the defaults of the other parameters.
+var (
+	toneSpecMu    sync.Mutex
+	toneSpecCache = map[string][]InstParamSpec{}
+)
+
+// toneParamSpecs lists the parameters of a tonal instrument: the chord layer's
+// cutoff, level, strumdir and voices, then the tone generator's own.
+func toneParamSpecs(typ string) []InstParamSpec {
+	toneSpecMu.Lock()
+	defer toneSpecMu.Unlock()
+	if sp, ok := toneSpecCache[typ]; ok {
+		return sp
+	}
+	g, err := NewToneGen(typ)
+	if err != nil {
+		return nil
+	}
+	d := layerDefaultsOf(g)
+	mv := float64(g.Voicing().MaxVoices)
+	specs := []InstParamSpec{
+		{"cutoff", 100, 12000, d.Cutoff},
+		{"level", 0, 1, d.Level},
+		{"strumdir", 0, 1, 0},
+		{"voices", 1, mv, mv},
+	}
+	for _, p := range g.Params() {
+		specs = append(specs, InstParamSpec{p.Name, p.Min, p.Max, p.Default})
+	}
+	toneSpecCache[typ] = specs
+	return specs
+}
+
+// InstrumentParamSpecs lists the parameters of an instrument type. Tonal
+// instruments (any ToneTypes entry) have the chord layer's parameters
+//
+//	cutoff    output low-pass in Hz (also the Lxx target)
+//	level     0..1
+//	strumdir  0 = down-strum (lowest note first), 1 = up-strum, 0.5 =
+//	          alternate on every chord (< 1/3 down, > 2/3 up)
+//	voices    most notes of one chord (reduced with theory.ReduceChord)
+//
+// followed by the tone generator's own parameters. The legacy type "chords" is
+// answered like "keys".
 func InstrumentParamSpecs(typ string) []InstParamSpec {
 	switch typ {
 	case TypeKick:
@@ -496,42 +565,23 @@ func InstrumentParamSpecs(typ string) []InstParamSpec {
 			{"glide", 0.0005, 0.5, 0.02},
 		}
 	case TypeChords:
-		d := ChordDefaults(ChordKeys)
-		return []InstParamSpec{
-			{"mode", 0, 1, float64(ChordKeys)},
-			{"cutoff", 100, 12000, d.Cutoff},
-			{"attack", 0.001, 3, d.Attack},
-			{"release", 0.01, 4, d.Release},
-			{"level", 0, 1, d.Level},
-		}
+		return toneParamSpecs("keys")
 	}
-	return nil
+	return toneParamSpecs(typ)
 }
 
 // normalizeInstrumentParams returns a complete, clamped parameter map; unknown
 // names are dropped and missing ones take the type's defaults.
 func normalizeInstrumentParams(typ string, in map[string]float64) map[string]float64 {
+	typ, in = canonicalInstrument(typ, in)
 	out := map[string]float64{}
-	defs := map[string]float64{}
-	if typ == TypeChords {
-		mode := ChordKeys
-		if v, ok := in["mode"]; ok && clamp(v, 0, 1) < 0.5 {
-			mode = ChordPad
-		}
-		d := ChordDefaults(mode)
-		defs = map[string]float64{"mode": float64(mode), "cutoff": d.Cutoff, "attack": d.Attack, "release": d.Release, "level": d.Level}
-	}
 	for _, sp := range InstrumentParamSpecs(typ) {
-		def := sp.Def
-		if d, ok := defs[sp.Name]; ok {
-			def = d
-		}
 		v, ok := in[sp.Name]
 		if !ok {
-			v = def
+			v = sp.Def
 		}
 		v = clamp(v, sp.Min, sp.Max)
-		if sp.Name == "waveform" || sp.Name == "mode" {
+		if sp.Name == "waveform" || sp.Name == "voices" {
 			v = math.Round(v)
 		}
 		out[sp.Name] = v
@@ -541,6 +591,7 @@ func normalizeInstrumentParams(typ string, in map[string]float64) map[string]flo
 
 // NewInstrument returns an instrument of the given type with default parameters.
 func NewInstrument(id int, name, typ string) Instrument {
+	typ, _ = canonicalInstrument(typ, nil)
 	return Instrument{ID: id, Name: name, Type: typ, Params: normalizeInstrumentParams(typ, nil)}
 }
 
@@ -554,13 +605,45 @@ func bassParamMap(b BassParams) map[string]float64 {
 		"envAmount": b.EnvAmount, "decay": b.Decay, "level": b.Level, "glide": b.Glide}
 }
 
-func chordParamsOf(p map[string]float64) ChordParams {
-	return ChordParams{Mode: ChordMode(int(math.Round(p["mode"]))), Cutoff: p["cutoff"], Attack: p["attack"],
-		Release: p["release"], Level: p["level"]}
+// chordParamsOf is the legacy ChordParams view of a tonal instrument. Params
+// the tone does not have take the defaults of the nearest legacy mode.
+func chordParamsOf(in *Instrument) ChordParams {
+	mode := ChordKeys
+	if in.Type == "pad" {
+		mode = ChordPad
+	}
+	d := ChordDefaults(mode)
+	get := func(name string, def float64) float64 {
+		if v, ok := in.Params[name]; ok {
+			return v
+		}
+		return def
+	}
+	return ChordParams{Mode: mode, Cutoff: get("cutoff", d.Cutoff), Attack: get("attack", d.Attack),
+		Release: get("release", d.Release), Level: get("level", d.Level)}
 }
 
-func chordParamMap(c ChordParams) map[string]float64 {
-	return map[string]float64{"mode": float64(c.Mode), "cutoff": c.Cutoff, "attack": c.Attack, "release": c.Release, "level": c.Level}
+// writeChordParams stores a legacy ChordParams view into the first tonal
+// instrument. Pad and Keys instruments switch type with Mode (resetting their
+// tone parameters); other tones keep their type and only take the shared
+// cutoff, attack, release and level they have.
+func writeChordParams(in *Instrument, c ChordParams) {
+	legacy := map[string]float64{"cutoff": c.Cutoff, "attack": c.Attack, "release": c.Release, "level": c.Level}
+	if in.Type == "pad" || in.Type == "keys" {
+		in.Type = c.Mode.toneType()
+		in.Params = normalizeInstrumentParams(in.Type, legacy)
+		return
+	}
+	m := make(map[string]float64, len(in.Params))
+	for k, v := range in.Params {
+		m[k] = v
+	}
+	for k, v := range legacy {
+		if _, ok := m[k]; ok {
+			m[k] = v
+		}
+	}
+	in.Params = normalizeInstrumentParams(in.Type, m)
 }
 
 // LofiClassicChain is the master chain that gave filogen its original
@@ -616,7 +699,7 @@ func skeletonSong() *Song {
 			NewInstrument(InstSnare, "snare", TypeSnare),
 			NewInstrument(InstHat, "hat", TypeHat),
 			NewInstrument(InstBass, "bass", TypeBass),
-			NewInstrument(InstChords, "keys", TypeChords),
+			NewInstrument(InstChords, "keys", "keys"),
 		},
 		Patterns: []*TrackPattern{NewTrackPattern(0, DefaultPatternRows, defaultChannelCount)},
 		Order:    []int{0},

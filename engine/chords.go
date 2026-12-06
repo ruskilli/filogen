@@ -6,7 +6,8 @@ import (
 	"github.com/ruskilli/filogen/theory"
 )
 
-// ChordMode selects the chord instrument sound.
+// ChordMode selects the sound of the legacy Params.Chords view: it maps to
+// the tone types "pad" and "keys".
 type ChordMode int
 
 // Chord instrument modes.
@@ -23,7 +24,15 @@ func (m ChordMode) String() string {
 	return "Pad"
 }
 
-// ChordParams configures the chord instrument.
+// toneType returns the tone type of the mode.
+func (m ChordMode) toneType() string {
+	if m == ChordKeys {
+		return "keys"
+	}
+	return "pad"
+}
+
+// ChordParams is the legacy parameter view of the first tonal instrument.
 type ChordParams struct {
 	Mode    ChordMode
 	Cutoff  float64 // low-pass cutoff in Hz
@@ -40,179 +49,220 @@ func ChordDefaults(m ChordMode) ChordParams {
 	return ChordParams{Mode: ChordKeys, Cutoff: 3500, Attack: 0.005, Release: 0.4, Level: 0.5}
 }
 
+// maxToneVoices is the voice pool of one chord layer.
+const maxToneVoices = 16
+
+// Strum directions of the "strumdir" parameter: below strumLow is a down-strum
+// (lowest note first), above strumHigh an up-strum (highest first), in between
+// the direction alternates on every chord.
 const (
-	maxChordVoices = 16
-	voiceGain      = 0.28
-	tremoloRate    = 4.6
-	tremoloDepth   = 0.18
+	strumLow  = 1.0 / 3
+	strumHigh = 2.0 / 3
 )
 
-var (
-	padDetuneDown = math.Exp2(-9.0 / 1200)
-	padDetuneUp   = math.Exp2(9.0 / 1200)
-	keysModACoef  = decayCoef(1.8)
-	keysModBCoef  = decayCoef(0.25)
-)
-
-type chordVoice struct {
-	active     bool
-	freq       float64
-	ph         [3]float64
-	env        ADSR
-	modA, modB float64
+// toneSlot is one preallocated voice of the layer.
+type toneSlot struct {
+	v          ToneVoice
+	active     bool // allocated: waiting to start or sounding
+	started    bool
+	base       float64 // MIDI pitch without live pitch offset
+	vel        float64
 	panL, panR float64
 	age        uint64
 	delay      int // samples before the voice starts (strum)
 }
 
-func (v *chordVoice) pad(r float64) float64 {
-	dt := v.freq * r / SampleRate
-	s := oscSample(Saw, v.ph[0], dt*padDetuneDown) +
-		oscSample(Triangle, v.ph[1], dt) +
-		oscSample(Saw, v.ph[2], dt*padDetuneUp)
-	v.ph[0] = wrap(v.ph[0] + dt*padDetuneDown)
-	v.ph[1] = wrap(v.ph[1] + dt)
-	v.ph[2] = wrap(v.ph[2] + dt*padDetuneUp)
-	return s * 0.33
+// chordLayer is the polyphonic instrument shared by all tone generators:
+// chords and single notes are mapped onto the generator's voices.
+type chordLayer struct {
+	gen      ToneGen
+	bus      ToneBus
+	style    VoicingStyle
+	slots    [maxToneVoices]toneSlot
+	lpL, lpR SVF
+
+	cutoff   float64
+	level    float64
+	strumDir float64
+	maxNotes int
+
+	counter  uint64
+	flip     bool    // next alternating strum is an up-strum
+	pitchOff float64 // live pitch offset in semitones from effects
+	volMul   float64 // live volume from the tracker volume column; 0 means 1
+
+	scratch [1][2]float32
+	one     [1][2]float32
 }
 
-func (v *chordVoice) keys(r float64) float64 {
-	p := v.ph[0]
-	m := 1.6*v.modA*math.Sin(2*math.Pi*p) + 0.9*v.modB*math.Sin(2*math.Pi*14*p)
-	s := math.Sin(2*math.Pi*p + m)
-	v.modA *= keysModACoef
-	v.modB *= keysModBCoef
-	v.ph[0] = wrap(p + v.freq*r/SampleRate)
-	return s
-}
-
-func wrap(p float64) float64 {
-	if p >= 1 {
-		return p - 1
+func newChordLayer(gen ToneGen) *chordLayer {
+	c := &chordLayer{gen: gen, style: gen.Voicing()}
+	c.bus, _ = gen.(ToneBus)
+	for i := range c.slots {
+		c.slots[i].v = gen.NewVoice()
 	}
-	return p
+	c.maxNotes = c.style.MaxVoices
+	d := layerDefaultsOf(gen)
+	c.cutoff, c.level = d.Cutoff, d.Level
+	c.lpL.Set(c.cutoff, 0.1)
+	c.lpR.Set(c.cutoff, 0.1)
+	return c
 }
 
-// chords is a polyphonic pad/electric-piano instrument.
-type chords struct {
-	p         ChordParams
-	voices    [maxChordVoices]chordVoice
-	lpL, lpR  SVF
-	tremPhase float64
-	counter   uint64
-	pitchMul  float64 // live pitch ratio from effects; 0 means 1
-	volMul    float64 // live volume from the tracker volume column; 0 means 1
-}
-
-func (c *chords) setParams(p ChordParams) {
-	c.p = p
-	var co adsrCoefs
-	if p.Mode == ChordKeys {
-		co = newADSRCoefs(p.Attack, 1.5, 0.3, p.Release)
-	} else {
-		co = newADSRCoefs(p.Attack, 0.6, 0.85, p.Release)
+func layerDefaultsOf(g ToneGen) LayerDefaults {
+	if d, ok := g.(ToneLayerDefaulter); ok {
+		return d.LayerDefaults()
 	}
-	for i := range c.voices {
-		c.voices[i].env.setCoefs(co)
-	}
-	c.lpL.Set(p.Cutoff, 0.1)
-	c.lpR.Set(p.Cutoff, 0.1)
+	return LayerDefaults{Cutoff: 12000, Level: 0.5}
 }
 
-// releaseAll puts every sounding voice into its release stage.
-func (c *chords) releaseAll() {
-	for i := range c.voices {
-		c.voices[i].env.NoteOff()
+// setParams applies an instrument's parameter map: gen params go to the gen,
+// the rest configures the layer. Missing names keep their value.
+func (c *chordLayer) setParams(m map[string]float64) {
+	for _, sp := range c.gen.Params() {
+		if v, ok := m[sp.Name]; ok {
+			c.gen.Set(sp.Name, v)
+		}
+	}
+	if v, ok := m["cutoff"]; ok {
+		c.cutoff = v
+		c.lpL.Set(v, 0.1)
+		c.lpR.Set(v, 0.1)
+	}
+	if v, ok := m["level"]; ok {
+		c.level = v
+	}
+	if v, ok := m["strumdir"]; ok {
+		c.strumDir = v
+	}
+	if v, ok := m["voices"]; ok {
+		c.maxNotes = max(1, min(int(math.Round(v)), c.style.MaxVoices))
 	}
 }
 
-// trigger starts every note of v, transposed by semitones. strumMs delays
-// each successive note (lowest first) by that many milliseconds.
-func (c *chords) trigger(v *theory.Voicing, transpose, strumMs int) {
+// voicing voices chord ch for this instrument.
+func (c *chordLayer) voicing(ch theory.Chord, prev *theory.Voicing) theory.Voicing {
+	return c.style.Voicer.Voice(ch, prev, c.maxNotes)
+}
+
+// releaseAll releases every sounding voice and cancels strum notes that have
+// not started yet.
+func (c *chordLayer) releaseAll() {
+	for i := range c.slots {
+		s := &c.slots[i]
+		if !s.active {
+			continue
+		}
+		if s.started {
+			s.v.NoteOff()
+		} else {
+			s.active = false
+		}
+	}
+}
+
+// trigger starts every note of v, transposed by semitones, at velocity vel.
+// strumMs delays each successive note by that many milliseconds, in the order
+// given by the strumdir parameter.
+func (c *chordLayer) trigger(v *theory.Voicing, transpose, strumMs int, vel float64) {
 	n := v.Count
+	up := c.strumDir > strumHigh
+	if c.strumDir >= strumLow && c.strumDir <= strumHigh {
+		up = c.flip
+		if n > 1 {
+			c.flip = !c.flip
+		}
+	}
 	for i := 0; i < n; i++ {
 		pos := 0.0
 		if n > 1 {
 			pos = -0.5 + float64(i)/float64(n-1)
 		}
 		angle := (pos + 1) * math.Pi / 4
-		vc := c.alloc()
-		co := vc.env.c
-		*vc = chordVoice{
-			active: true,
-			freq:   midiToFreq(float64(v.Notes[i] + transpose)),
-			modA:   1, modB: 1,
-			panL: math.Cos(angle), panR: math.Sin(angle),
-			age:   c.counter,
-			delay: i * strumMs * SampleRate / 1000,
+		order := i
+		if up {
+			order = n - 1 - i
 		}
-		vc.env = ADSR{c: co}
-		vc.env.NoteOn()
+		s := c.alloc()
+		s.v.Reset()
+		s.active, s.started = true, false
+		s.base = float64(v.Notes[i] + transpose)
+		s.vel = vel
+		s.panL, s.panR = math.Cos(angle), math.Sin(angle)
+		s.age = c.counter
+		s.delay = order * strumMs * SampleRate / 1000
 		c.counter++
 	}
+	c.pitchOff = 0
 }
 
-// alloc returns a free voice or steals the oldest one.
-func (c *chords) alloc() *chordVoice {
-	oldest := &c.voices[0]
-	for i := range c.voices {
-		v := &c.voices[i]
-		if !v.active {
-			return v
+// alloc returns a free slot or steals the oldest one.
+func (c *chordLayer) alloc() *toneSlot {
+	oldest := &c.slots[0]
+	for i := range c.slots {
+		s := &c.slots[i]
+		if !s.active {
+			return s
 		}
-		if v.age < oldest.age {
-			oldest = v
+		if s.age < oldest.age {
+			oldest = s
 		}
 	}
 	return oldest
 }
 
-func (c *chords) next() (float64, float64) {
-	var l, r float64
-	ratio := c.pitchMul
-	if ratio == 0 {
-		ratio = 1
+// setPitchOffset moves every started voice to its base pitch plus off semitones.
+func (c *chordLayer) setPitchOffset(off float64) {
+	c.pitchOff = off
+	for i := range c.slots {
+		s := &c.slots[i]
+		if s.active && s.started {
+			s.v.SetPitch(s.base + off)
+		}
 	}
-	for i := range c.voices {
-		v := &c.voices[i]
-		if !v.active {
+}
+
+func (c *chordLayer) next() (float64, float64) {
+	var l, r float64
+	for i := range c.slots {
+		s := &c.slots[i]
+		if !s.active {
 			continue
 		}
-		if v.delay > 0 {
-			v.delay--
+		if s.delay > 0 {
+			s.delay--
 			continue
 		}
-		amp := v.env.Next()
-		if !v.env.Active() {
-			v.active = false
-			continue
+		if !s.started {
+			s.v.NoteOn(s.base+c.pitchOff, s.vel)
+			s.started = true
 		}
-		var s float64
-		if c.p.Mode == ChordKeys {
-			s = v.keys(ratio)
-		} else {
-			s = v.pad(ratio)
+		c.scratch[0] = [2]float32{}
+		s.v.Process(c.scratch[:])
+		x, y := float64(c.scratch[0][0]), float64(c.scratch[0][1])
+		l += x * s.panL
+		r += y * s.panR
+		if !s.v.Active() {
+			s.active = false
 		}
-		s *= amp * voiceGain
-		l += s * v.panL
-		r += s * v.panR
 	}
 	l, _, _ = c.lpL.Process(l)
 	r, _, _ = c.lpR.Process(r)
-	g := c.p.Level
+	if c.bus != nil {
+		c.one[0] = [2]float32{float32(l), float32(r)}
+		c.bus.ProcessBus(c.one[:])
+		l, r = float64(c.one[0][0]), float64(c.one[0][1])
+	}
+	g := c.level
 	if c.volMul != 0 {
 		g *= c.volMul
-	}
-	if c.p.Mode == ChordKeys {
-		c.tremPhase = wrap(c.tremPhase + tremoloRate/SampleRate)
-		g *= 1 - tremoloDepth*0.5*(1+math.Sin(2*math.Pi*c.tremPhase))
 	}
 	return l * g, r * g
 }
 
 // setCutoff overrides the low-pass cutoff until the next setParams.
-func (c *chords) setCutoff(hz float64) {
-	c.p.Cutoff = hz
+func (c *chordLayer) setCutoff(hz float64) {
+	c.cutoff = hz
 	c.lpL.Set(hz, 0.1)
 	c.lpR.Set(hz, 0.1)
 }
