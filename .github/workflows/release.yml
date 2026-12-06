@@ -113,7 +113,7 @@ jobs:
   # One universal (arm64 + amd64) app: fyne package -os darwin builds both
   # slices on this Apple Silicon runner and joins them with lipo. The Intel
   # runner (macos-13) is retired, and macOS minutes cost 10x, so one job.
-  gui-macos:
+gui-macos:
     name: gui macOS arm64
     runs-on: macos-latest
     timeout-minutes: 40
@@ -137,9 +137,12 @@ jobs:
             --icon "$root/assets/icons/hicolor/512x512/apps/io.github.ruskilli.filogen.png" \
             --app-id io.github.ruskilli.filogen --app-version "$appver" -v)
           test -d "$out/filogen.app"
+          app_bin="$out/filogen.app/Contents/MacOS/filogen"
+          lipo -thin arm64 "$app_bin" -output "$app_bin.arm64"
+          mv "$app_bin.arm64" "$app_bin"
           CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath \
             -ldflags "-s -w -X main.version=$version" -o "$out/filogen-render" ./cmd/filogen-render
-          for f in "$out/filogen.app/Contents/MacOS/filogen" "$out/filogen-render"; do
+          for f in "$app_bin" "$out/filogen-render"; do
             archs="$(lipo -archs "$f")"
             echo "$f: $archs"
             [ "$archs" = "arm64" ] || { echo "expected arm64 only: $f" >&2; exit 1; }
