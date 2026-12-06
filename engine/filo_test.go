@@ -132,7 +132,7 @@ func TestFiloRoundTripOfHandWrittenSong(t *testing.T) {
 	if got := s.Patterns[0].Cells[0][1]; got.Chord.Symbol != "Cmaj7/G" || got.Instr != 0x0A || got.Fx != 'S' {
 		t.Fatalf("cell: %+v", got)
 	}
-	if s.Instrument(0x0A).Params["mode"] != 0 || len(s.Instrument(0x0A).Chain) != 1 || s.Instrument(0x0A).Params["attack"] != 0.3 {
+	if s.Instrument(0x0A).Type != "pad" || len(s.Instrument(0x0A).Chain) != 1 || s.Instrument(0x0A).Params["attack"] != 0.3 {
 		t.Fatalf("instrument: %+v", s.Instrument(0x0A))
 	}
 	out, err := MarshalFilo(s)

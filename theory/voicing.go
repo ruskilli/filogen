@@ -126,3 +126,90 @@ func VoiceLoop(dst []Voicing, chords []Chord) {
 		}
 	}
 }
+
+// Voicer turns a chord symbol into concrete MIDI notes for one kind of
+// instrument. It is the hook that lets non-keyboard instruments (guitar,
+// ukulele, mallets) bring their own voicings: the engine's chord layer asks
+// the tone generator's Voicer for the notes and plays them in order.
+//
+// Contract of Voice:
+//   - at most maxNotes notes (Voicing.Count <= maxNotes), deterministic and
+//     allocation-free;
+//   - Voicing.Notes lists the notes in strum order: the lowest-sounding
+//     string first. A keyboard voicing is therefore ascending; a re-entrant
+//     ukulele voicing may not be (G C E A). The engine strums Notes[0] first
+//     for a down-strum and Notes[Count-1] first for an up-strum, and spreads
+//     the notes left to right in the same order;
+//   - prev is the previous voicing this instrument played (nil for the
+//     first): use it for voice leading or for staying in one fret position.
+type Voicer interface {
+	Name() string
+	Voice(c Chord, prev *Voicing, maxNotes int) Voicing
+}
+
+// KeyboardVoicer is the keyboard voicing: VoiceChord with voice leading,
+// after reducing the chord to maxNotes with ReduceChord.
+type KeyboardVoicer struct{}
+
+// Name returns "keyboard".
+func (KeyboardVoicer) Name() string { return "keyboard" }
+
+// Voice voices c in the keyboard register using at most maxNotes notes
+// (the slash bass counts as one).
+func (KeyboardVoicer) Voice(c Chord, prev *Voicing, maxNotes int) Voicing {
+	c = c.Sanitized()
+	maxNotes = max(1, maxNotes)
+	if c.HasBass && maxNotes == 1 {
+		c.HasBass, c.Root, c.Count = false, c.Bass, 1
+		c.Intervals = [MaxChordTones]int{}
+	}
+	upper := maxNotes
+	if c.HasBass {
+		upper--
+	}
+	return VoiceChord(ReduceChord(c, upper), prev)
+}
+
+// reduceOrder lists the intervals above the root (semitones mod 12) in the
+// order ReduceChord drops them: perfect fifth, root, 9th/sus2, 11th/sus4,
+// 13th/6th, tritone, #5/b13, b9, minor 7th, major 7th, minor 3rd, major 3rd.
+var reduceOrder = [12]int{7, 0, 2, 5, 9, 6, 8, 1, 10, 11, 3, 4}
+
+// ReduceChord returns c with at most maxTones chord tones. Tones are dropped
+// by interval above the root, in this order, until the chord fits: perfect
+// fifth, root, 9th/sus2, 11th/sus4, 13th/6th, tritone, #5/b13, b9, then
+// the sevenths and finally the thirds. The guide tones (3rd and 7th) therefore
+// survive longest. maxTones 1 keeps only the root. The slash bass is not touched.
+func ReduceChord(c Chord, maxTones int) Chord {
+	c = c.Sanitized()
+	maxTones = max(1, maxTones)
+	if c.Count <= maxTones {
+		return c
+	}
+	if maxTones == 1 {
+		c.Intervals = [MaxChordTones]int{}
+		c.Count = 1
+		return c
+	}
+	for _, drop := range reduceOrder {
+		for c.Count > maxTones {
+			idx := -1
+			for i := 0; i < c.Count; i++ {
+				if c.Intervals[i]%12 == drop {
+					idx = i
+					break
+				}
+			}
+			if idx < 0 {
+				break
+			}
+			copy(c.Intervals[idx:c.Count], c.Intervals[idx+1:c.Count])
+			c.Count--
+			c.Intervals[c.Count] = 0
+		}
+		if c.Count <= maxTones {
+			break
+		}
+	}
+	return c
+}

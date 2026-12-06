@@ -70,13 +70,14 @@
     },
     "05": {
       "name": "keys",
-      "type": "chords",
+      "type": "keys",
       "params": {
         "attack": 0.005,
         "cutoff": 3500,
         "level": 0.5,
-        "mode": 1,
-        "release": 0.4
+        "release": 0.4,
+        "strumdir": 0,
+        "voices": 6
       },
       "chain": []
     }

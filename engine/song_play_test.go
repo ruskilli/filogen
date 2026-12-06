@@ -329,9 +329,9 @@ func TestChordCellsAndStrum(t *testing.T) {
 	e.Render(2000)
 	v := e.chans[0].voices[0].chord
 	var delays []int
-	for i := range v.voices {
-		if v.voices[i].active {
-			delays = append(delays, v.voices[i].delay)
+	for i := range v.slots {
+		if v.slots[i].active {
+			delays = append(delays, v.slots[i].delay)
 		}
 	}
 	if len(delays) != 5 {
