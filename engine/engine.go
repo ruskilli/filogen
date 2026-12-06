@@ -34,7 +34,7 @@ func DefaultParams() Params {
 		Tempo:     80,
 		Swing:     0.6,
 		Metronome: MetronomeParams{Level: 0.5},
-		Master:    0.65,
+		Master:    0.53,
 		Drums:     DrumParams{KickLevel: 0.9, SnareLevel: 0.7, HatLevel: 0.6},
 		Bass: BassParams{Waveform: Saw, Cutoff: 420, Resonance: 0.25, EnvAmount: 0.4,
 			Decay: 0.3, Level: 0.7, Glide: 0.02},

@@ -43,8 +43,14 @@ func newMasterRow(e *engine.Engine) (r *masterRow, stop func()) {
 		gap(22), gap(22), r.vol, gap(knobSize), gap(instButtonW), r.fx.obj)
 	r.meter = newLevelMeter(true)
 	r.meter.obj.SetMinSize(fyne.NewSize(120, 22))
-	r.gr = monoText("GR   0.0 dB", 13, colTextDim)
-	r.obj = container.NewBorder(nil, nil, left, container.NewCenter(r.gr), r.meter.obj)
+	r.gr = monoText(grText(0), 13, colTextDim)
+	r.gr.Alignment = fyne.TextAlignTrailing
+	// The readout has a fixed cell that fits the widest value; the meter
+	// takes the rest and starts at step column 1 (the left part is as wide as
+	// a channel strip).
+	grSize := monoText(grText(-12), 13, colTextDim).MinSize()
+	grCell := container.NewGridWrap(fyne.NewSize(grSize.Width+8, 22), container.NewCenter(r.gr))
+	r.obj = container.NewBorder(nil, nil, left, grCell, r.meter.obj)
 
 	r.poll(e, time.Now())
 	done := make(chan struct{})
@@ -81,7 +87,7 @@ func (r *masterRow) poll(e *engine.Engine, now time.Time) {
 	r.meter.set(snap.MasterPre, snap.Clipped, now)
 	r.vol.SetValue(e.Params().Master)
 	gr := snap.GainReductionDB
-	r.gr.Text = fmt.Sprintf("GR %5.1f dB", gr)
+	r.gr.Text = grText(gr)
 	switch {
 	case gr <= -6:
 		r.gr.Color = colOver
@@ -92,6 +98,10 @@ func (r *masterRow) poll(e *engine.Engine, now time.Time) {
 	}
 	r.gr.Refresh()
 }
+
+// grText is the limiter gain reduction readout; "GR -12.0 dB" is the widest
+// value the cell must fit.
+func grText(db float64) string { return fmt.Sprintf("GR %5.1f dB", db) }
 
 // bannerStrip is the clip banner alone (hidden until the master clips); the
 // master meter and GR readout live in the master row.

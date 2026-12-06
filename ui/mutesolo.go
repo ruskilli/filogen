@@ -182,7 +182,7 @@ func stripPlaceholder(name fyne.CanvasObject) fyne.CanvasObject {
 		container.NewGridWrap(fyne.NewSize(knobSize, knobSize)),
 		container.NewGridWrap(fyne.NewSize(knobSize, knobSize)),
 		container.NewGridWrap(fyne.NewSize(instButtonW, 22)),
-		container.NewGridWrap(fyne.NewSize(fxCellW-4, 22)))
+		container.NewGridWrap(fyne.NewSize(fxCellW, 22)))
 }
 
 // gridRowChannel maps a step-grid row name to its channel; -1 for none.

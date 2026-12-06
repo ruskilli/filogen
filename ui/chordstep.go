@@ -16,11 +16,13 @@ import (
 // chordHelpText is the legend shown by the "?" next to the Chord row.
 const chordHelpText = "Each step is one chord trigger. The number is how many steps it is held; " +
 	"\"<\" plays the next bar's chord early (a push). The hold is the same in every bar.\n" +
-	"The Chord bar buttons choose which of the four bars the row shows and edits. Click a step to set " +
+	"The Bar chips 1-4 in the header row (left of the step numbers) choose which of the four bars the row " +
+	"shows and edits; the same bar is highlighted in the Progression below. Click a step to set " +
 	"its hold and, optionally, its own chord for that bar only: \"Cmaj7 | Dm7 G7 | Em7 | Am7\" is " +
 	"G7 on step 9 of bar 2. A step without one plays the bar's chord from the Progression. " +
-	"\"Copy to all bars\" in the step popup repeats a step's chord in every bar, \"Clear bar\" removes the " +
-	"shown bar's own chords. While playing, the row follows the playing bar until you pick a bar.\n" +
+	"\"Copy to all bars\" in the step popup repeats a step's chord in every bar; \"Clear this bar's " +
+	"chords\" (also a right-click on a Bar chip) removes the shown bar's own chords. While playing, the " +
+	"row follows the playing bar until you click a chip.\n" +
 	"Scroll over a step to change its hold, right-click to step back. The bass follows the chord " +
 	"sounding at its step in the shown bar."
 
@@ -119,6 +121,8 @@ type chordStepButton struct {
 	step   int
 	bar    func() int // the bar shown and edited
 	toggle func()     // Space inside the popup's chord entry
+	// clearBar removes the own chords of the shown bar (popup button).
+	clearBar func()
 
 	pop *chordStepPopup // built on first use
 }
@@ -267,13 +271,20 @@ func newChordStepPopup(owner *chordStepButton) *chordStepPopup {
 		})
 		p.sync()
 	})
-	p.content = container.NewGridWrap(fyne.NewSize(300, 300), container.NewVBox(
+	clearThis := newButton("Clear this bar's chords", func() {
+		if owner.clearBar != nil {
+			owner.clearBar()
+		}
+		p.sync()
+	})
+	p.content = container.NewGridWrap(fyne.NewSize(300, 340), container.NewVBox(
 		p.title,
 		container.NewBorder(nil, nil, widget.NewLabel("Hold"), nil, p.hold),
 		widget.NewSeparator(),
 		p.state,
 		p.bar.obj,
 		container.NewGridWithColumns(2, useBar, copyAll),
+		clearThis,
 	))
 	return p
 }
