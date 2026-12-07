@@ -7,6 +7,12 @@
 // the last sample. -tail renders that many extra seconds after the last bar
 // with the music stopped, so reverb and delay can ring out; the fade-out
 // covers the end of the whole file, tail included.
+//
+// WAV and MP3 output carries the song's metadata (title, author, description,
+// tags, creation date; a RIFF LIST/INFO chunk or an ID3v2.3 tag). -title and
+// -author override the song's values for this render only (the .filo file is
+// never changed); -no-meta writes no metadata at all. Raw PCM has no header
+// and never gets any.
 package main
 
 import (
@@ -34,6 +40,9 @@ type options struct {
 	fadeIn       float64
 	fadeOut      float64
 	tail         float64
+	noMeta       bool
+	title        string
+	author       string
 }
 
 // parseArgs parses the command line (without the program name).
@@ -48,6 +57,9 @@ func parseArgs(args []string, errOut io.Writer) (options, error) {
 	fs.Float64Var(&o.fadeIn, "fadein", 0, "fade-in length in seconds (0 = off)")
 	fs.Float64Var(&o.fadeOut, "fadeout", 0, "fade-out length in seconds, ending at the last sample (0 = off)")
 	fs.Float64Var(&o.tail, "tail", 0, "extra seconds rendered after the last bar so reverb and delay can ring out (0 = off)")
+	fs.BoolVar(&o.noMeta, "no-meta", false, "write no metadata (ID3 tag / WAV INFO chunk) to the output")
+	fs.StringVar(&o.title, "title", "", "title to write instead of the song's own")
+	fs.StringVar(&o.author, "author", "", "author to write instead of the song's own")
 	fs.StringVar(&o.example, "example", "", "render a built-in example song by name (see -list-examples) instead of -song")
 	fs.BoolVar(&o.listExamples, "list-examples", false, "list the built-in example songs and exit")
 	fs.BoolVar(&o.showVersion, "version", false, "print the version and exit")
@@ -59,6 +71,16 @@ func parseArgs(args []string, errOut io.Writer) (options, error) {
 	}
 	if o.fadeIn < 0 || o.fadeOut < 0 || o.tail < 0 {
 		return o, fmt.Errorf("-fadein, -fadeout and -tail must not be negative")
+	}
+	if o.noMeta && (o.title != "" || o.author != "") {
+		return o, fmt.Errorf("-no-meta cannot be combined with -title or -author")
+	}
+	o.title, o.author = engine.CleanLine(o.title), engine.CleanLine(o.author)
+	if err := engine.ValidateLine("-title", o.title, engine.MaxTitleLen); err != nil {
+		return o, err
+	}
+	if err := engine.ValidateLine("-author", o.author, engine.MaxAuthorLen); err != nil {
+		return o, err
 	}
 	return o, nil
 }
@@ -90,6 +112,21 @@ func listExamples(w io.Writer) {
 	for _, ex := range songs.List() {
 		fmt.Fprintf(w, "%s\t%s\n", ex.Name, ex.Title)
 	}
+}
+
+// renderMeta is the metadata to embed, or nil with -no-meta.
+func renderMeta(s *engine.Song, o options) *export.Metadata {
+	if o.noMeta {
+		return nil
+	}
+	m := export.MetadataFromSong(s, "filogen "+version)
+	if o.title != "" {
+		m.Title = o.title
+	}
+	if o.author != "" {
+		m.Author = o.author
+	}
+	return m
 }
 
 func run(o options) error {
@@ -125,7 +162,7 @@ func run(o options) error {
 		e.UpdateParams(func(p *engine.Params) { p.Tempo = o.bpm })
 	}
 	frames := e.RenderBarsOpts(o.bars, engine.RenderOptions{FadeIn: o.fadeIn, FadeOut: o.fadeOut, Tail: o.tail})
-	if err := export.WriteFile(o.out, frames, engine.SampleRate); err != nil {
+	if err := export.WriteFileMeta(o.out, frames, engine.SampleRate, renderMeta(e.Song(), o)); err != nil {
 		return err
 	}
 	fmt.Printf("wrote %s (%d bars, %.0f BPM, %.1f s)\n", o.out, o.bars, e.Params().Tempo, float64(len(frames))/engine.SampleRate)

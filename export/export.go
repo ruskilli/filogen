@@ -1,8 +1,10 @@
 // Package export writes rendered stereo audio to WAV, MP3 or raw PCM.
 //
 // MP3 is encoded in pure Go by github.com/braheezy/shine-mp3 (LGPL-2) as
-// 128 kbps constant bitrate and carries no ID3 tags. PCM is raw interleaved
-// 16-bit signed little-endian stereo with no header.
+// 128 kbps constant bitrate. With metadata (WriteMeta) an ID3v2.3 tag is
+// written before the frames and a WAV gets a RIFF LIST/INFO chunk after the
+// data (see Metadata). PCM is raw interleaved 16-bit signed little-endian
+// stereo with no header, hence no metadata.
 package export
 
 import (
@@ -25,7 +27,7 @@ type Format int
 const (
 	// WAV is a 16-bit PCM stereo RIFF/WAVE file.
 	WAV Format = iota
-	// MP3 is 128 kbps CBR MPEG-1 Layer III, stereo, no tags.
+	// MP3 is 128 kbps CBR MPEG-1 Layer III, stereo, with an optional ID3v2.3 tag.
 	MP3
 	// PCM is raw interleaved 16-bit signed little-endian stereo.
 	PCM
@@ -61,13 +63,20 @@ func FormatFromPath(path string) (Format, error) {
 	}
 }
 
-// Write encodes frames in format f to w.
+// Write encodes frames in format f to w, without metadata.
 func Write(w io.Writer, f Format, frames [][2]float32, sampleRate int) error {
+	return WriteMeta(w, f, frames, sampleRate, nil)
+}
+
+// WriteMeta encodes frames in format f to w. A non-nil meta is embedded as a
+// RIFF LIST/INFO chunk (WAV) or an ID3v2.3 tag (MP3); PCM has no header and
+// ignores it.
+func WriteMeta(w io.Writer, f Format, frames [][2]float32, sampleRate int, meta *Metadata) error {
 	switch f {
 	case WAV:
-		return engine.WriteWAV(w, frames, sampleRate)
+		return engine.WriteWAVInfo(w, frames, sampleRate, meta.wavInfo())
 	case MP3:
-		return writeMP3(w, frames, sampleRate)
+		return writeMP3(w, frames, sampleRate, meta)
 	case PCM:
 		return writePCM(w, frames)
 	}
@@ -77,7 +86,12 @@ func Write(w io.Writer, f Format, frames [][2]float32, sampleRate int) error {
 // WriteFile writes frames to path in the format implied by its extension.
 // The data goes to a temporary file in the same directory that is renamed
 // into place on success.
-func WriteFile(path string, frames [][2]float32, sampleRate int) (err error) {
+func WriteFile(path string, frames [][2]float32, sampleRate int) error {
+	return WriteFileMeta(path, frames, sampleRate, nil)
+}
+
+// WriteFileMeta is WriteFile with metadata (see WriteMeta).
+func WriteFileMeta(path string, frames [][2]float32, sampleRate int, meta *Metadata) (err error) {
 	f, err := FormatFromPath(path)
 	if err != nil {
 		return err
@@ -93,7 +107,7 @@ func WriteFile(path string, frames [][2]float32, sampleRate int) (err error) {
 		}
 	}()
 	bw := bufio.NewWriter(tmp)
-	if err = Write(bw, f, frames, sampleRate); err != nil {
+	if err = WriteMeta(bw, f, frames, sampleRate, meta); err != nil {
 		return err
 	}
 	if err = bw.Flush(); err != nil {
@@ -141,11 +155,16 @@ func interleave(frames [][2]float32) []int16 {
 // stride 2 and substitutes zeros past the end of the slice) hears only the
 // first half of every MPEG frame and silence for the second half, a 50%
 // gating that sounds like a blown speaker.
-func writeMP3(w io.Writer, frames [][2]float32, sampleRate int) error {
+func writeMP3(w io.Writer, frames [][2]float32, sampleRate int, meta *Metadata) error {
 	switch sampleRate {
 	case 32000, 44100, 48000:
 	default:
 		return fmt.Errorf("export: mp3 needs a 32000, 44100 or 48000 Hz sample rate, got %d", sampleRate)
+	}
+	if tag := meta.id3v23(); tag != nil {
+		if _, err := w.Write(tag); err != nil {
+			return err
+		}
 	}
 	const channels = 2
 	enc := mp3.NewEncoder(sampleRate, channels)
