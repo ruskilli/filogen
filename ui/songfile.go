@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/dialog"
@@ -19,6 +20,9 @@ const (
 	lastFolderKey = "lastFolder"
 	appTitle      = "filogen"
 )
+
+// nowFunc is the clock used for the created/modified stamps; tests replace it.
+var nowFunc = time.Now
 
 // songFile tracks the song's file: its path, the snapshot saved or loaded
 // last (for the unsaved-changes marker) and the window title. The dialog-free
@@ -53,12 +57,28 @@ func (f *songFile) snapshot() []byte {
 // dirty reports whether the song differs from the last saved/loaded state.
 func (f *songFile) dirty() bool { return !bytes.Equal(f.snapshot(), f.saved) }
 
-// title is the window title: "filogen — name.filo", with a bullet after the
-// name while there are unsaved edits.
+// maxTitleChars shortens a long song title in the window title.
+const maxTitleChars = 40
+
+// title is the window title: "filogen — My Song (my-song.filo)" when the song
+// has a title, else "filogen — my-song.filo" (or "Untitled" before the first
+// save), with a bullet after it while there are unsaved edits. The song's own
+// title of "untitled" (what File → New starts with) counts as no title.
 func (f *songFile) title() string {
 	name := "Untitled"
+	file := ""
 	if f.path != "" {
 		name = filepath.Base(f.path)
+		file = name
+	}
+	if t := engine.CleanLine(f.e.Song().Title); t != "" && !strings.EqualFold(t, "untitled") {
+		if r := []rune(t); len(r) > maxTitleChars {
+			t = string(r[:maxTitleChars-1]) + "…"
+		}
+		name = t
+		if file != "" {
+			name += " (" + file + ")"
+		}
 	}
 	if f.dirty() {
 		name += " •"
@@ -77,11 +97,24 @@ func (f *songFile) saveTo(path string) error {
 	if filepath.Ext(path) == "" {
 		path += filoExt
 	}
-	data, err := engine.MarshalFilo(f.e.Song())
+	// Saving is the only thing that stamps created/modified. The stamp goes on
+	// a copy and into the engine's song only once the file is written. An
+	// untitled song without an author gets the default author on its first save.
+	s := f.e.Song()
+	if f.path == "" && s.Author == "" {
+		s.Author = defaultAuthor()
+	}
+	s.Stamp(nowFunc())
+	data, err := engine.MarshalFilo(s)
 	if err != nil {
 		return err
 	}
 	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return err
+	}
+	if err := f.e.UpdateSong(func(c *engine.Song) {
+		c.Author, c.Created, c.Modified = s.Author, s.Created, s.Modified
+	}); err != nil {
 		return err
 	}
 	f.path, f.saved = path, data
@@ -142,7 +175,9 @@ func (f *songFile) example(name string) {
 // reset replaces the song with an empty one, clears mute/solo and forgets the
 // path.
 func (f *songFile) reset() error {
-	if err := f.e.SetSong(engine.EmptySong()); err != nil {
+	s := engine.EmptySong()
+	s.Author = defaultAuthor()
+	if err := f.e.SetSong(s); err != nil {
 		return err
 	}
 	f.e.ClearSolo()

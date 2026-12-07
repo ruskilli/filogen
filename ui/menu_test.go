@@ -64,15 +64,16 @@ func TestMainMenuStructure(t *testing.T) {
 	if file.Label != "File" || edit.Label != "Edit" || view.Label != "View" {
 		t.Fatalf("menu labels %q %q %q", file.Label, edit.Label, view.Label)
 	}
-	if got, want := labels(file.Items), []string{"New", "Open…", "Examples", "-", "Save", "Save As…", "-", "Export…"}; !eq(got, want) {
+	if got, want := labels(file.Items), []string{"New", "Open…", "Examples", "-", "Save", "Save As…", "-", "Song info…", "Export…"}; !eq(got, want) {
 		t.Fatalf("File = %v", got)
 	}
 	wantKeys := map[string]desktop.CustomShortcut{
-		"New":      {KeyName: fyne.KeyN, Modifier: ctrl},
-		"Open…":    {KeyName: fyne.KeyO, Modifier: ctrl},
-		"Save":     {KeyName: fyne.KeyS, Modifier: ctrl},
-		"Save As…": {KeyName: fyne.KeyS, Modifier: ctrl | fyne.KeyModifierShift},
-		"Export…":  {KeyName: fyne.KeyE, Modifier: ctrl},
+		"New":        {KeyName: fyne.KeyN, Modifier: ctrl},
+		"Open…":      {KeyName: fyne.KeyO, Modifier: ctrl},
+		"Save":       {KeyName: fyne.KeyS, Modifier: ctrl},
+		"Save As…":   {KeyName: fyne.KeyS, Modifier: ctrl | fyne.KeyModifierShift},
+		"Export…":    {KeyName: fyne.KeyE, Modifier: ctrl},
+		"Song info…": {KeyName: fyne.KeyI, Modifier: ctrl},
 	}
 	for _, it := range file.Items {
 		if want, ok := wantKeys[it.Label]; ok {
@@ -151,21 +152,21 @@ func TestNoteNamesMenuSetsPreference(t *testing.T) {
 
 func TestSongFileSaveOpenRoundTripAndTitle(t *testing.T) {
 	m, file, e, win := newMenuFixture(t)
-	if win.Title() != "filogen — Untitled" {
+	if win.Title() != "filogen — Dusty Boom-Bap" {
 		t.Fatalf("title = %q", win.Title())
 	}
 	loaded := 0
 	file.onLoaded = func() { loaded++ }
 
 	m.setTranspose(5)
-	if win.Title() != "filogen — Untitled •" {
+	if win.Title() != "filogen — Dusty Boom-Bap •" {
 		t.Fatalf("dirty title = %q", win.Title())
 	}
 	path := filepath.Join(t.TempDir(), "mine.filo")
 	if err := file.saveTo(path); err != nil {
 		t.Fatal(err)
 	}
-	if win.Title() != "filogen — mine.filo" || file.dirty() {
+	if win.Title() != "filogen — Dusty Boom-Bap (mine.filo)" || file.dirty() {
 		t.Fatalf("saved title = %q dirty=%v", win.Title(), file.dirty())
 	}
 	if got := fyne.CurrentApp().Preferences().String(lastFolderKey); got != filepath.Dir(path) {
@@ -181,11 +182,11 @@ func TestSongFileSaveOpenRoundTripAndTitle(t *testing.T) {
 	if err := file.openFrom(path); err != nil {
 		t.Fatal(err)
 	}
-	if e.Song().Transpose != 5 || win.Title() != "filogen — mine.filo" || loaded != 2 {
+	if e.Song().Transpose != 5 || win.Title() != "filogen — Dusty Boom-Bap (mine.filo)" || loaded != 2 {
 		t.Fatalf("after open: transpose %d title %q loaded %d", e.Song().Transpose, win.Title(), loaded)
 	}
 	m.setTranspose(6)
-	if win.Title() != "filogen — mine.filo •" {
+	if win.Title() != "filogen — Dusty Boom-Bap (mine.filo) •" {
 		t.Fatalf("edited title = %q", win.Title())
 	}
 	if err := file.openFrom(filepath.Join(t.TempDir(), "missing.filo")); err == nil {
@@ -220,7 +221,7 @@ func TestExamplesMenuListsAndLoadsUntitled(t *testing.T) {
 	}
 	for _, it := range ex.ChildMenu.Items {
 		it.Action() // clean state: no confirm dialog
-		if file.path != "" || file.dirty() || win.Title() != "filogen — Untitled" {
+		if file.path != "" || file.dirty() || win.Title() != "filogen — "+it.Label {
 			t.Fatalf("%s: path %q dirty %v title %q", it.Label, file.path, file.dirty(), win.Title())
 		}
 	}

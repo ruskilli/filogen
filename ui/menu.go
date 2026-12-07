@@ -81,6 +81,7 @@ func (m *mainMenu) build() *fyne.MainMenu {
 		m.item("Save", f.save, fyne.KeyS, ctrl),
 		m.item("Save As…", f.saveAs, fyne.KeyS, ctrl|fyne.KeyModifierShift),
 		fyne.NewMenuItemSeparator(),
+		m.item("Song info…", f.showSongInfo, fyne.KeyI, ctrl),
 		m.item("Export…", func() { showExport(m.win, m.e) }, fyne.KeyE, ctrl),
 	)
 
@@ -93,7 +94,8 @@ func (m *mainMenu) build() *fyne.MainMenu {
 		fyne.NewMenuItemSeparator(),
 		m.item("Reset transpose", func() { m.setTranspose(0) }, fyne.Key0, ctrl),
 	)
-	editMenu := fyne.NewMenu("Edit", tr)
+	editMenu := fyne.NewMenu("Edit", tr, fyne.NewMenuItemSeparator(),
+		fyne.NewMenuItem("Default author…", func() { showDefaultAuthor(m.win) }))
 
 	names := fyne.NewMenuItem("Note names", nil)
 	var items []*fyne.MenuItem

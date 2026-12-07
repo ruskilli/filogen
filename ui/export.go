@@ -46,13 +46,23 @@ func resolveExportFormat(name string, selected export.Format) (export.Format, er
 
 // exportTo renders bars bars from r (with the fades and tail of o, see
 // engine.RenderOptions) and writes them to w in the format implied by path
-// (extension wins; see resolveExportFormat).
-func exportTo(w io.Writer, path string, selected export.Format, bars int, o engine.RenderOptions, r barRenderer) error {
+// (extension wins; see resolveExportFormat). A non-nil meta is embedded in WAV
+// and MP3 files.
+func exportTo(w io.Writer, path string, selected export.Format, bars int, o engine.RenderOptions, r barRenderer, meta *export.Metadata) error {
 	f, err := resolveExportFormat(path, selected)
 	if err != nil {
 		return err
 	}
-	return export.Write(w, f, r.RenderBarsOpts(bars, o), engine.SampleRate)
+	return export.WriteMeta(w, f, r.RenderBarsOpts(bars, o), engine.SampleRate, meta)
+}
+
+// exportMeta is the metadata to embed for the song in e, or nil when the
+// "Include metadata" option is off.
+func exportMeta(e *engine.Engine, include bool) *export.Metadata {
+	if !include {
+		return nil
+	}
+	return export.MetadataFromSong(e.Song(), "filogen "+appVersion)
 }
 
 // parseSeconds reads a length in seconds from a dialog field: empty means 0.
@@ -80,14 +90,18 @@ func showExport(win fyne.Window, e *engine.Engine) {
 	fadeOut.SetText("0")
 	tail := widget.NewEntry()
 	tail.SetText("0")
+	meta := widget.NewCheck("Include metadata", nil)
+	meta.SetChecked(true)
 	items := []*widget.FormItem{
 		widget.NewFormItem("Format", format),
 		widget.NewFormItem("Bars", bars),
 		widget.NewFormItem("Fade in (s)", fadeIn),
 		widget.NewFormItem("Fade out (s)", fadeOut),
 		widget.NewFormItem("Tail (s)", tail),
+		widget.NewFormItem("Metadata", meta),
 	}
 	items[4].HintText = "Extra time after the last bar so reverb and delay can ring out; the fade out covers the end."
+	items[5].HintText = "Title, author and description go into WAV and MP3 files (not PCM)."
 	dialog.ShowForm("Export", "Next", "Cancel", items, func(ok bool) {
 		if !ok {
 			return
@@ -107,11 +121,11 @@ func showExport(win fyne.Window, e *engine.Engine) {
 				return
 			}
 		}
-		showExportSave(win, e, format.Selected, n, o)
+		showExportSave(win, e, format.Selected, n, o, meta.Checked)
 	}, win)
 }
 
-func showExportSave(win fyne.Window, e *engine.Engine, formatName string, bars int, opts engine.RenderOptions) {
+func showExportSave(win fyne.Window, e *engine.Engine, formatName string, bars int, opts engine.RenderOptions, includeMeta bool) {
 	selected := exportFormats[formatName]
 	d := dialog.NewFileSave(func(w fyne.URIWriteCloser, err error) {
 		if err != nil {
@@ -128,11 +142,12 @@ func showExportSave(win fyne.Window, e *engine.Engine, formatName string, bars i
 			dialog.ShowError(ferr, win)
 			return
 		}
+		meta := exportMeta(e, includeMeta)
 		prog := dialog.NewCustomWithoutButtons("Exporting",
 			widget.NewLabel(fmt.Sprintf("Rendering %d bars to %s…", bars, name)), win)
 		prog.Show()
 		go func() {
-			werr := exportTo(w, name, selected, bars, opts, e)
+			werr := exportTo(w, name, selected, bars, opts, e, meta)
 			if cerr := w.Close(); werr == nil {
 				werr = cerr
 			}

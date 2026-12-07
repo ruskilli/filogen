@@ -29,9 +29,18 @@ right toolchain automatically.
     go run ./cmd/filogen-render -bars 8 -out demo.mp3   # format from extension
     go run ./cmd/filogen-render -song songs/twelve-eight.filo -bars 4 -out groove.wav   # a .filo song
 
-Export formats (`export/`): `.wav` (16-bit stereo), `.mp3` (128 kbps CBR, no ID3 tags,
+Export formats (`export/`): `.wav` (16-bit stereo), `.mp3` (128 kbps CBR,
 encoded by pure-Go [shine-mp3](https://github.com/braheezy/shine-mp3), LGPL-2) and
 `.pcm`/`.raw` (headerless 16-bit signed little-endian stereo).
+
+Song metadata lives in the `.filo` file (File > Song info…, Ctrl+I): title, author,
+description, license, tags, and the created/modified times that saving sets. Exports
+carry it: MP3 gets an ID3v2.3 tag (title, artist, comment, genre from the tags or
+"Lo-fi", year, encoder), WAV a RIFF `LIST/INFO` chunk after the audio; PCM has no
+header and gets none. Untick "Include metadata" in the export dialog, or pass
+`-no-meta` to `filogen-render`, to leave it out (`-title` and `-author` override
+the song's values for one render). The default author for new songs is under
+Edit > Default author…
 
 ## Download
 

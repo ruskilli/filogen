@@ -183,7 +183,7 @@ func TestExportWithFadesAndTailAllFormats(t *testing.T) {
 	want := base + engine.SampleRate/2
 	for _, f := range []export.Format{export.WAV, export.MP3, export.PCM} {
 		var buf bytes.Buffer
-		if err := exportTo(&buf, "x."+f.String(), f, 1, o, e); err != nil {
+		if err := exportTo(&buf, "x."+f.String(), f, 1, o, e, nil); err != nil {
 			t.Fatalf("%v: %v", f, err)
 		}
 		if buf.Len() == 0 {
@@ -194,7 +194,7 @@ func TestExportWithFadesAndTailAllFormats(t *testing.T) {
 		}
 	}
 	var buf bytes.Buffer
-	if err := exportTo(&buf, "x.pcm", export.PCM, 1, o, e); err != nil {
+	if err := exportTo(&buf, "x.pcm", export.PCM, 1, o, e, nil); err != nil {
 		t.Fatal(err)
 	}
 	b := buf.Bytes()
