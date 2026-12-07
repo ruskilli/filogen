@@ -11,11 +11,12 @@ import (
 
 	"github.com/ruskilli/filogen/engine"
 	"github.com/ruskilli/filogen/export"
+	"github.com/ruskilli/filogen/ui/widgets"
 )
 
-func findFade(t *testing.T, win fyne.Window, label string) *plainButton {
+func findFade(t *testing.T, win fyne.Window, label string) *widgets.Button {
 	t.Helper()
-	var b *plainButton
+	var b *widgets.Button
 	findButton(win.Content(), label, &b)
 	if b == nil {
 		t.Fatalf("button %q not found", label)
@@ -146,7 +147,7 @@ func TestSpaceStaysInstantAndShiftSpaceFades(t *testing.T) {
 		t.Fatal("Space did not stop")
 	}
 	shiftHeld = func() bool { return true }
-	defer func() { shiftHeld = fineMod }()
+	defer func() { shiftHeld = widgets.FineMod }()
 	pressSpace(win)
 	if m, _ := e.FadeState(); m != engine.FadeUp || !e.IsPlaying() {
 		t.Fatalf("Shift+Space: mode %v", m)

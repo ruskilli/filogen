@@ -11,6 +11,7 @@ import (
 
 	"github.com/ruskilli/filogen/engine"
 	"github.com/ruskilli/filogen/theory"
+	"github.com/ruskilli/filogen/ui/widgets"
 )
 
 // chordHelpText is the legend shown by the "?" next to the Chord row.
@@ -116,7 +117,7 @@ var holdOptions = func() []string {
 // for that bar), the wheel steps through the hold values and secondary tap
 // steps back.
 type chordStepButton struct {
-	plainButton
+	widgets.Button
 	e      *engine.Engine
 	step   int
 	bar    func() int // the bar shown and edited
@@ -192,7 +193,7 @@ func (b *chordStepButton) Scrolled(ev *fyne.ScrollEvent) {
 // MinSize keeps the cell narrow so 16 columns fit; the caption of a step
 // with a chord has two lines.
 func (b *chordStepButton) MinSize() fyne.Size {
-	return fyne.NewSize(30, b.plainButton.MinSize().Height)
+	return fyne.NewSize(30, b.Button.MinSize().Height)
 }
 
 func (b *chordStepButton) showPopup() {
@@ -213,9 +214,9 @@ type chordStepPopup struct {
 	owner   *chordStepButton
 	content fyne.CanvasObject
 	title   *widget.Label
-	hold    *plainSelect
+	hold    *widgets.Select
 	state   *widget.Label
-	entry   *chordEntry
+	entry   *widgets.ChordEntry
 	bar     *chordBar
 	pu      *widget.PopUp
 	syncing bool
@@ -224,7 +225,7 @@ type chordStepPopup struct {
 func newChordStepPopup(owner *chordStepButton) *chordStepPopup {
 	p := &chordStepPopup{owner: owner}
 	p.title = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	p.hold = newSelect(holdOptions, func(opt string) {
+	p.hold = widgets.NewSelect(holdOptions, func(opt string) {
 		if p.syncing {
 			return
 		}
@@ -238,7 +239,7 @@ func newChordStepPopup(owner *chordStepButton) *chordStepPopup {
 	})
 	p.state = widget.NewLabel("")
 	p.state.Wrapping = fyne.TextWrapWord
-	p.entry = newChordEntry(engine.ChordPresets(), owner.toggle)
+	p.entry = widgets.NewChordEntry(engine.ChordPresets(), owner.toggle)
 	p.entry.Validator = func(text string) error {
 		_, err := theory.ParseChord(text)
 		return err
@@ -260,18 +261,18 @@ func newChordStepPopup(owner *chordStepButton) *chordStepPopup {
 		p.syncHoldAndState()
 	}
 	p.bar = newChordBar(p.entry)
-	useBar := newButton("Use the bar's chord", func() {
+	useBar := widgets.NewButton("Use the bar's chord", func() {
 		owner.update(func(pt *engine.Pattern) { pt.SetStepChord(owner.bar(), owner.step, theory.Chord{}) })
 		p.sync()
 	})
-	copyAll := newButton("Copy to all bars", func() {
+	copyAll := widgets.NewButton("Copy to all bars", func() {
 		owner.update(func(pt *engine.Pattern) {
 			own, _ := pt.StepChord(owner.bar(), owner.step)
 			pt.SetStepChordAllBars(owner.step, own)
 		})
 		p.sync()
 	})
-	clearThis := newButton("Clear this bar's chords", func() {
+	clearThis := widgets.NewButton("Clear this bar's chords", func() {
 		if owner.clearBar != nil {
 			owner.clearBar()
 		}

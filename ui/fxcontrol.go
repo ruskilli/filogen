@@ -11,6 +11,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/ruskilli/filogen/engine"
+	"github.com/ruskilli/filogen/ui/widgets"
 )
 
 // The FX control of a row: an on/off LED for the whole chain and an FX
@@ -52,7 +53,7 @@ type ledButton struct {
 
 func newLEDButton(toggle func()) *ledButton {
 	b := &ledButton{toggle: toggle, col: colLEDIdle}
-	b.bg = canvas.NewRectangle(colMSOff)
+	b.bg = canvas.NewRectangle(widgets.ColMSOff)
 	b.bg.CornerRadius = 3
 	b.led = canvas.NewCircle(colLEDIdle)
 	b.ExtendBaseWidget(b)
@@ -84,7 +85,7 @@ type fxCtl struct {
 	t     fxTarget
 	obj   fyne.CanvasObject
 	power *ledButton
-	btn   *msButton
+	btn   *widgets.MSButton
 }
 
 var (
@@ -106,12 +107,12 @@ func refreshFX(e *engine.Engine) {
 // fxControl returns the FX control for t; it keeps itself up to date.
 func fxControl(e *engine.Engine, t fxTarget) *fxCtl {
 	c := &fxCtl{e: e, t: t}
-	c.btn = newMSButton("FX", colFXOn, func() {
+	c.btn = widgets.NewMSButton("FX", colFXOn, func() {
 		if h := hubFor(e); h != nil {
 			h.open(t)
 		}
 	})
-	c.btn.w = fxButtonW
+	c.btn.SetMinWidth(fxButtonW)
 	c.power = newLEDButton(func() {
 		if !t.valid() {
 			return
@@ -152,19 +153,19 @@ func (c *fxCtl) refresh() {
 			nb++
 		}
 	}
-	b := c.btn
-	b.label.Text = fxLabel(len(spec), nb)
+	text := fxLabel(len(spec), nb)
+	var fill, txt color.Color
 	switch {
 	case len(spec) == 0 || !c.t.valid():
-		b.bg.FillColor, b.label.Color = colMSOff, colFXEmpty
+		fill, txt = widgets.ColMSOff, colFXEmpty
 		c.power.set(colLEDIdle)
 	case off:
-		b.bg.FillColor, b.label.Color = colMSOff, colFXOff
+		fill, txt = widgets.ColMSOff, colFXOff
 		c.power.set(colLEDOff)
 	default:
-		b.bg.FillColor, b.label.Color = colFXOn, colMSDark
+		fill, txt = colFXOn, widgets.ColMSDark
 		if nb == len(spec) {
-			b.bg.FillColor, b.label.Color = colMSOff, colFXOff
+			fill, txt = widgets.ColMSOff, colFXOff
 		}
 		c.power.set(colLEDOn)
 	}
@@ -172,13 +173,12 @@ func (c *fxCtl) refresh() {
 	if h := hubFor(c.e); h != nil && c.t.valid() {
 		open = h.isOpen(c.t)
 	}
+	var outline color.Color
+	var outlineW float32
 	if open {
-		b.bg.StrokeColor, b.bg.StrokeWidth = colFXOutline, 1.5
-	} else {
-		b.bg.StrokeWidth = 0
+		outline, outlineW = colFXOutline, 1.5
 	}
-	b.bg.Refresh()
-	b.label.Refresh()
+	c.btn.Paint(text, fill, txt, outline, outlineW)
 }
 
 // instButtonW is the width of the instrument settings button.
@@ -186,12 +186,12 @@ const instButtonW = 34
 
 // instButton opens the instrument window of a row ("INS").
 func instButton(e *engine.Engine, t fxTarget) fyne.CanvasObject {
-	b := newMSButton("INS", colFXOn, func() {
+	b := widgets.NewMSButton("INS", colFXOn, func() {
 		if h := hubFor(e); h != nil {
 			h.open(t)
 		}
 	})
-	b.w = instButtonW
-	b.label.TextSize = 10
+	b.SetMinWidth(instButtonW)
+	b.SetTextSize(10)
 	return b
 }

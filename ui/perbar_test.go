@@ -12,6 +12,7 @@ import (
 
 	"github.com/ruskilli/filogen/engine"
 	"github.com/ruskilli/filogen/theory"
+	"github.com/ruskilli/filogen/ui/widgets"
 )
 
 // perBarFixture is the chord step grid over "Cmaj7 | Dm7 G7 | Em7 | Am7":
@@ -52,7 +53,7 @@ func TestBarSelectorSwitchesTheShownChords(t *testing.T) {
 	if g.shownBar() != 1 || g.chordBtn[8].Text != "G7\n8" {
 		t.Fatalf("bar 2: shown %d, step 9 caption %q", g.shownBar(), g.chordBtn[8].Text)
 	}
-	if !g.barBtns[1].selected || g.barBtns[0].selected {
+	if !g.barBtns[1].Selected() || g.barBtns[0].Selected() {
 		t.Fatal("the selected bar is not highlighted")
 	}
 	test.Tap(g.barBtns[2])
@@ -94,7 +95,7 @@ func TestPopupEditsOnlyTheSelectedBar(t *testing.T) {
 	// "Use the bar's chord" in bar 3 clears only bar 3.
 	test.Tap(g.barBtns[2])
 	b.pop.sync()
-	var use *plainButton
+	var use *widgets.Button
 	findButton(b.pop.content, "Use the bar's chord", &use)
 	test.Tap(use)
 	if hasOwnChord(e.Pattern(), 4) {
@@ -110,7 +111,7 @@ func TestCopyToAllBarsAndClearBar(t *testing.T) {
 	test.Tap(g.barBtns[1])
 	b := g.chordBtn[8]
 	test.Tap(b)
-	var copyAll *plainButton
+	var copyAll *widgets.Button
 	findButton(b.pop.content, "Copy to all bars", &copyAll)
 	if copyAll == nil {
 		t.Fatal("Copy to all bars missing")
@@ -125,7 +126,7 @@ func TestCopyToAllBarsAndClearBar(t *testing.T) {
 	// Clear bar 3 only, from the step popup.
 	test.Tap(g.barBtns[2])
 	test.Tap(b)
-	var clear *plainButton
+	var clear *widgets.Button
 	findButton(b.pop.content, "Clear this bar's chords", &clear)
 	if clear == nil {
 		t.Fatal("Clear this bar's chords missing from the popup")
@@ -194,9 +195,9 @@ func TestBassHintsUseTheSelectedBarsSoundingChord(t *testing.T) {
 
 func TestSpaceStillTogglesPlayAfterPickingABar(t *testing.T) {
 	win, e, play := newSpaceFixture(t)
-	var chips []*barChip
+	var chips []*widgets.BarChip
 	collect(win.Content(), &chips)
-	var bar2 *barChip
+	var bar2 *widgets.BarChip
 	if len(chips) == engine.BarsPerLoop {
 		bar2 = chips[1]
 	}
@@ -283,7 +284,7 @@ func TestProgressionHighlightsTheShownBar(t *testing.T) {
 	g.onBar = pr.highlight
 	test.Tap(g.barBtns[2])
 	for i, r := range pr.hl {
-		if (i == 2) != (r.FillColor == colAccentSoft) {
+		if (i == 2) != (r.FillColor == widgets.ColAccentSoft) {
 			t.Fatalf("bar %d highlight %v", i+1, r.FillColor)
 		}
 	}

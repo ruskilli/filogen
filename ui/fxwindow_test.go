@@ -10,6 +10,7 @@ import (
 	"fyne.io/fyne/v2/test"
 
 	"github.com/ruskilli/filogen/engine"
+	"github.com/ruskilli/filogen/ui/widgets"
 )
 
 type fxFixture struct {
@@ -113,19 +114,19 @@ func TestFXEditsOnlyThatInstrument(t *testing.T) {
 	if len(f.e.Chain(engine.Master)) != 0 {
 		t.Fatal("master chain touched")
 	}
-	if got := f.ctl("Bass").btn.label.Text; got != "FX 1" {
+	if got := f.ctl("Bass").btn.Text(); got != "FX 1" {
 		t.Fatalf("badge %q, want FX 1", got)
 	}
-	if f.ctl("Kick").btn.label.Text != "FX" {
+	if f.ctl("Kick").btn.Text() != "FX" {
 		t.Fatal("empty chain should show plain FX")
 	}
 	f.win("Bass", false).ed.add("chorus")
-	if got := f.ctl("Bass").btn.label.Text; got != "FX 2" {
+	if got := f.ctl("Bass").btn.Text(); got != "FX 2" {
 		t.Fatalf("badge %q, want FX 2", got)
 	}
 	f.e.SetEffectBypass(engine.Bass, 0, true) // group API still works
 	f.ctl("Bass").refresh()
-	if got := f.ctl("Bass").btn.label.Text; got != "FX 1/2" {
+	if got := f.ctl("Bass").btn.Text(); got != "FX 1/2" {
 		t.Fatalf("badge %q, want FX 1/2", got)
 	}
 }
@@ -137,15 +138,15 @@ func TestFXKnobAndChoiceInInstrumentWindow(t *testing.T) {
 	ed.add("autowah")
 	bass := f.e.GridInstrument(engine.ChanBass)
 
-	var knobs []*knob
+	var knobs []*widgets.Knob
 	collect(ed.slots, &knobs)
 	if len(knobs) == 0 {
 		t.Fatal("no knobs")
 	}
 	k := knobs[len(knobs)-1] // mix
-	k.setUser(k.spec.Max)
+	k.SetUser(k.Spec().Max)
 	spec := f.e.InstrumentChain(bass)
-	if spec[0].Params["mix"] != k.spec.Max {
+	if spec[0].Params["mix"] != k.Spec().Max {
 		t.Fatalf("mix = %v after knob move", spec[0].Params["mix"])
 	}
 	sel := findSelect(ed, 3)
@@ -156,7 +157,7 @@ func TestFXKnobAndChoiceInInstrumentWindow(t *testing.T) {
 	if got := f.e.InstrumentChain(bass)[0].Params["source"]; got != 2 {
 		t.Fatalf("source = %v", got)
 	}
-	var sliders []*plainSlider
+	var sliders []*widgets.Slider
 	collect(ed.obj, &sliders)
 	if len(sliders) != 0 {
 		t.Fatal("stacked sliders should be gone")
@@ -177,7 +178,7 @@ func TestMasterRowFXEditsMasterChain(t *testing.T) {
 	if n := len(f.e.InstrumentChain(f.e.GridInstrument(engine.ChanBass))); n != 0 {
 		t.Fatal("instrument chain touched")
 	}
-	f.master.vol.setUser(0.4)
+	f.master.vol.SetUser(0.4)
 	if got := f.e.Params().Master; got != 0.4 {
 		t.Fatalf("master volume = %v", got)
 	}
@@ -203,12 +204,12 @@ func TestChainPowerToggle(t *testing.T) {
 	if c.power.col != colLEDOn || c.power.col == empty {
 		t.Fatal("active non-empty chain should light the LED")
 	}
-	litBg := c.btn.bg.FillColor
+	litBg := c.btn.FillColor()
 	test.Tap(c.power)
-	if c.power.col != colLEDOff || c.btn.bg.FillColor == litBg {
+	if c.power.col != colLEDOff || c.btn.FillColor() == litBg {
 		t.Fatal("bypassed chain should look off")
 	}
-	if c.power.col == empty || c.btn.label.Color == colFXEmpty {
+	if c.power.col == empty || c.btn.TextColor() == colFXEmpty {
 		t.Fatal("bypassed must differ from empty")
 	}
 	// master toggles too

@@ -10,11 +10,12 @@ import (
 
 	"github.com/ruskilli/filogen/engine"
 	"github.com/ruskilli/filogen/theory"
+	"github.com/ruskilli/filogen/ui/widgets"
 )
 
 func newTestBar(e *engine.Engine, bar int) *chordBar {
 	noteNames.load()
-	s := newChordEntry(engine.ChordPresets(), func() {})
+	s := widgets.NewChordEntry(engine.ChordPresets(), func() {})
 	s.OnChanged = func(text string) {
 		if c, err := theory.ParseChord(text); err == nil {
 			e.UpdatePattern(func(p *engine.Pattern) { p.Progression[bar] = c })
@@ -111,7 +112,7 @@ func TestChordBarShot(t *testing.T) {
 		_ = png.Encode(f, w.Canvas().Capture())
 	}
 	save(p)
-	var sels []*plainSelect
+	var sels []*widgets.Select
 	collect(content, &sels)
 	for _, s := range sels {
 		if len(s.Options) > 20 {
