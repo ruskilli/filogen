@@ -1,7 +1,8 @@
 {
   "format": "filogen",
   "version": 1,
-  "title": "full kit",
+  "title": "Full Kit Shuffle",
+  "description": "A laid-back 72 BPM groove that shows the whole drum kit together with bass and chords.",
   "bpm": 72,
   "rowsPerBeat": 4,
   "beatsPerBar": 4,

@@ -11,7 +11,8 @@ import (
 // beats per bar, each split into three rows) over Cmaj7 - Am7 - Dm7 - G7.
 func twelveEightSong() *Song {
 	s := skeletonSong()
-	s.Title = "twelve-eight"
+	s.Title = "Twelve-Eight Sway"
+	s.Description = "A gentle 12/8 feel at 66 BPM: four beats a bar, each split into three rows."
 	s.BPM, s.RowsPerBeat, s.BeatsPerBar, s.Swing = 66, 3, 4, 0
 	s.Master = LofiClassicChain()
 	s.Channels[ChanHat].Pan = 0.3

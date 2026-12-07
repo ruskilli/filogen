@@ -15,6 +15,26 @@ package engine
 //	  "patterns": {"00": {"rows": ["C-4 01 40 ... | ... .. .. ...", ...]}}
 //	}
 //
+// Optional metadata, next to "title" (the song's name). Every field is omitted
+// when empty, so files without them load unchanged, re-save byte for byte and
+// keep format version 1:
+//
+//	"title": "My Song",
+//	"author": "...",                       // up to 200 characters
+//	"description": "Line one.\nLine two.", // up to 4000; newlines allowed
+//	"license": "CC-BY-4.0",                // free text, up to 200
+//	"tags": ["lofi", "rainy"],             // up to 32 tags of up to 50
+//	"created": "2026-01-02T15:04:05Z",     // RFC 3339, UTC
+//	"modified": "2026-03-04T10:00:00Z",
+//
+// Strings are trimmed (a description's CR/CRLF become LF), title, author,
+// license and tags may not contain control characters, and the description
+// only newlines among them; a file that breaks a limit is rejected, as is an
+// unparsable timestamp. Timestamps are whole seconds in UTC. They are written
+// by saving only (Song.Stamp): the first save sets "created" when it is
+// empty, every save sets "modified". Loading, rendering and exporting never
+// touch them, and MarshalFilo itself writes them as they are.
+//
 // Tonal instruments use their tone generator as type ("pad", "keys",
 // "epiano", ...; see ToneTypes and InstrumentParamSpecs). The legacy type
 // "chords" is still read, as an alias: with parameter "mode" 0 it becomes
@@ -74,6 +94,12 @@ type filoFile struct {
 	Format      string                    `json:"format"`
 	Version     int                       `json:"version"`
 	Title       string                    `json:"title"`
+	Author      string                    `json:"author,omitempty"`
+	Description string                    `json:"description,omitempty"`
+	License     string                    `json:"license,omitempty"`
+	Tags        []string                  `json:"tags,omitempty"`
+	Created     string                    `json:"created,omitempty"`
+	Modified    string                    `json:"modified,omitempty"`
 	BPM         float64                   `json:"bpm"`
 	RowsPerBeat int                       `json:"rowsPerBeat"`
 	BeatsPerBar int                       `json:"beatsPerBar"`
@@ -158,8 +184,11 @@ func MarshalFilo(s *Song) ([]byte, error) {
 	if err := s.Validate(); err != nil {
 		return nil, err
 	}
+	m := *s
+	m.cleanMeta()
 	f := filoFile{
-		Format: FiloFormat, Version: FiloVersion, Title: s.Title, BPM: s.BPM,
+		Format: FiloFormat, Version: FiloVersion, Title: m.Title, Author: m.Author, Description: m.Description,
+		License: m.License, Tags: m.Tags, Created: formatTime(m.Created), Modified: formatTime(m.Modified), BPM: s.BPM,
 		RowsPerBeat: s.RowsPerBeat, BeatsPerBar: s.BeatsPerBar, Swing: s.Swing, SwingGrid: s.SwingGrid.String(), Transpose: s.Transpose,
 		Master: nonNil(s.Master), MasterBypass: s.MasterBypass,
 		Instruments: map[string]filoInstrument{},
@@ -244,7 +273,16 @@ func UnmarshalFilo(data []byte) (*Song, error) {
 	if !ok && f.SwingGrid != "" {
 		return nil, &FiloError{Msg: fmt.Sprintf("swingGrid %q, want \"16th\" or \"8th\"", f.SwingGrid)}
 	}
-	s := &Song{Title: f.Title, BPM: f.BPM, RowsPerBeat: f.RowsPerBeat, BeatsPerBar: f.BeatsPerBar, Swing: f.Swing, SwingGrid: grid,
+	created, err := parseTime("created", f.Created)
+	if err != nil {
+		return nil, err
+	}
+	modified, err := parseTime("modified", f.Modified)
+	if err != nil {
+		return nil, err
+	}
+	s := &Song{Title: f.Title, Author: f.Author, Description: f.Description, License: f.License, Tags: f.Tags,
+		Created: created, Modified: modified, BPM: f.BPM, RowsPerBeat: f.RowsPerBeat, BeatsPerBar: f.BeatsPerBar, Swing: f.Swing, SwingGrid: grid,
 		Transpose: f.Transpose, Master: f.Master, MasterBypass: f.MasterBypass}
 	if s.RowsPerBeat == 0 {
 		s.RowsPerBeat = DefaultRowsPerBeat

@@ -1,7 +1,8 @@
 {
   "format": "filogen",
   "version": 1,
-  "title": "twelve-eight",
+  "title": "Twelve-Eight Sway",
+  "description": "A gentle 12/8 feel at 66 BPM: four beats a bar, each split into three rows.",
   "bpm": 66,
   "rowsPerBeat": 3,
   "beatsPerBar": 4,

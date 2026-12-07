@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/ruskilli/filogen/theory"
 )
@@ -257,8 +258,17 @@ func (in Instrument) Clone() Instrument {
 
 // Song is the complete musical content.
 type Song struct {
-	Title string
-	BPM   float64
+	// Title is the song's name. Author, Description, License, Tags, Created
+	// and Modified are optional metadata (see meta.go and the format notes in
+	// filo.go). Created and Modified are UTC and only set by saving (Stamp).
+	Title       string
+	Author      string
+	Description string // may contain newlines
+	License     string // free text, e.g. "CC-BY-4.0"
+	Tags        []string
+	Created     time.Time
+	Modified    time.Time
+	BPM         float64
 	// RowsPerBeat is the number of rows per beat (1..16, default 4): a row
 	// lasts 60/(BPM*RowsPerBeat) seconds. Use 3 for 8th-note triplets (12/8 is
 	// BeatsPerBar 4 x RowsPerBeat 3, 6/8 is BeatsPerBar 2 x RowsPerBeat 3) and
@@ -303,6 +313,7 @@ func (s *Song) shallowClone() *Song {
 	c := *s
 	c.Channels = slices.Clone(s.Channels)
 	c.Order = slices.Clone(s.Order)
+	c.Tags = slices.Clone(s.Tags)
 	c.Master = s.Master.Clone()
 	c.Patterns = slices.Clone(s.Patterns)
 	c.Instruments = make([]Instrument, len(s.Instruments))
@@ -367,6 +378,7 @@ func (s *Song) SetChannelCount(n int) error {
 // normalize clamps every continuous value into range and fills instrument
 // parameter defaults. It does not check structure (see Validate).
 func (s *Song) normalize() {
+	s.cleanMeta()
 	s.BPM = clamp(s.BPM, TempoMin, TempoMax)
 	s.Swing = clamp(s.Swing, 0, SwingMax)
 	if s.SwingGrid != Swing8 {
@@ -410,6 +422,9 @@ func (s *Song) normalize() {
 
 // Validate checks the song structure and reports the first problem.
 func (s *Song) Validate() error {
+	if err := s.validateMeta(); err != nil {
+		return err
+	}
 	if !(s.BPM >= TempoMin && s.BPM <= TempoMax) {
 		return fmt.Errorf("engine: bpm %v out of range %d..%d", s.BPM, TempoMin, TempoMax)
 	}
@@ -757,6 +772,8 @@ func skeletonSong() *Song {
 // It has no effects; add LofiClassicChain() as Master for the original sound.
 func DefaultSong() *Song {
 	s := skeletonSong()
+	s.Title = "Dusty Boom-Bap"
+	s.Description = "A slow boom-bap groove at 80 BPM with a swung 16th-note hat.\nKeys walk through Dm9, G13, Cmaj9/E and A7#5, one chord a bar."
 	applyGridPattern(s, DefaultPattern())
 	return s
 }

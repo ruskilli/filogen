@@ -1,7 +1,8 @@
 {
   "format": "filogen",
   "version": 1,
-  "title": "filogen default",
+  "title": "Dusty Boom-Bap",
+  "description": "A slow boom-bap groove at 80 BPM with a swung 16th-note hat.\nKeys walk through Dm9, G13, Cmaj9/E and A7#5, one chord a bar.",
   "bpm": 80,
   "rowsPerBeat": 4,
   "beatsPerBar": 4,
