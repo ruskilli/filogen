@@ -1,6 +1,10 @@
 package engine
 
-import "math"
+import (
+	"math"
+
+	drumvoices "github.com/ruskilli/filogen/engine/instruments/drums"
+)
 
 // Drum-voice instruments
 //
@@ -34,10 +38,7 @@ const (
 
 // isDrumVoiceType reports whether typ is a registered drum voice type.
 func isDrumVoiceType(typ string) bool {
-	drumVoiceMu.RLock()
-	defer drumVoiceMu.RUnlock()
-	_, ok := drumVoiceTypes[typ]
-	return ok
+	return drumvoices.IsDrumVoiceType(typ)
 }
 
 // defaultChokeGroup is the choke group of a type when the song says nothing.

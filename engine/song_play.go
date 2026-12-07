@@ -3,6 +3,7 @@ package engine
 import (
 	"math"
 
+	"github.com/ruskilli/filogen/engine/instruments/bass"
 	"github.com/ruskilli/filogen/theory"
 )
 
@@ -48,7 +49,7 @@ type voice struct {
 	kick  *kick
 	snare *snare
 	hat   *hat
-	bass  *bass
+	bass  *bass.Synth
 	chord *chordLayer
 	drum  *drumPlayer // drum-voice instruments (clap, openhat, ...)
 	tone  string      // tone type of a chord-layer voice
@@ -66,7 +67,7 @@ func newVoice(in *Instrument) *voice {
 		v.hat = &hat{noise: NewNoise(33)}
 		v.hat.hp.Set(7000, 0.2)
 	case itBass:
-		v.bass = &bass{}
+		v.bass = &bass.Synth{}
 	case itDrumVoice:
 		if v.drum = newDrumPlayer(in.Type); v.drum == nil {
 			v.typ, v.kick = itKick, &kick{noise: NewNoise(11)} // unreachable for validated songs
@@ -85,7 +86,7 @@ func newVoice(in *Instrument) *voice {
 func (v *voice) setParams(in *Instrument) {
 	switch v.typ {
 	case itBass:
-		v.bass.setParams(bassParamsOf(in.Params))
+		v.bass.SetParams(bassParamsOf(in.Params))
 	case itChords:
 		v.chord.setParams(in.Params)
 	case itDrumVoice:
@@ -113,7 +114,7 @@ func (v *voice) next() (l, r float64) {
 		h := v.hat.next() * v.level
 		return h * 0.75, h
 	case itBass:
-		b := v.bass.next()
+		b := v.bass.Next()
 		return b, b
 	case itDrumVoice:
 		return v.drum.next()
@@ -130,7 +131,7 @@ func (v *voice) setVol(vol float64) {
 	case itHat:
 		v.hat.vel = vol
 	case itBass:
-		v.bass.vel = vol
+		v.bass.SetVelocity(vol)
 	case itChords:
 		v.chord.volMul = math.Max(vol, 1e-9)
 	}
@@ -139,7 +140,7 @@ func (v *voice) setVol(vol float64) {
 func (v *voice) release() {
 	switch v.typ {
 	case itBass:
-		v.bass.noteOff()
+		v.bass.NoteOff()
 	case itChords:
 		v.chord.releaseAll()
 	}
@@ -214,7 +215,7 @@ func (c *channel) resetState() {
 	c.hasNote, c.porta = false, 0
 	for _, v := range c.voices {
 		if v.bass != nil {
-			v.bass.reset() // no glide from a stale pitch
+			v.bass.Reset() // no glide from a stale pitch
 		}
 	}
 	c.fx, c.fxp, c.arpOn, c.arpPrev = 0, 0, false, false
@@ -482,7 +483,7 @@ func (e *Engine) playCell(ch *channel, c Cell) {
 		if v := ch.cur; v != nil {
 			switch v.typ {
 			case itBass:
-				v.bass.p.Cutoff = cutoffForL(v.typ, c.FxParam)
+				v.bass.SetCutoff(cutoffForL(v.typ, c.FxParam))
 			case itChords:
 				v.chord.setCutoff(cutoffForL(v.typ, c.FxParam))
 			}
@@ -520,9 +521,9 @@ func (e *Engine) trigger(ch *channel, c Cell, vol int) {
 		v.hat.trigger(vel)
 		e.chokeGroup(int(math.Round(in.Params[chokeParam])))
 	case itBass:
-		v.bass.vel = vel
+		v.bass.SetVelocity(vel)
 		// An explicit 3xx on the cell overrides the instrument glide.
-		v.bass.noteOn(int(c.Note)+s.Transpose, vel, c.Fx != '3')
+		v.bass.NoteOn(int(c.Note)+s.Transpose, vel, c.Fx != '3')
 		ch.hasNote, ch.pitch, ch.ref, ch.target = true, float64(c.Note), float64(c.Note), float64(c.Note)
 	case itDrumVoice:
 		v.drum.trigger(vel, float64(c.Note-DrumVoiceRefNote))
@@ -562,7 +563,7 @@ func (e *Engine) applyPitch(ch *channel, off float64, direct bool) {
 	}
 	switch v.typ {
 	case itBass:
-		v.bass.setPitch(ch.pitch+off+float64(e.snapSong.Transpose), direct)
+		v.bass.SetPitch(ch.pitch+off+float64(e.snapSong.Transpose), direct)
 	case itChords:
 		v.chord.setPitchOffset(ch.pitch + off - ch.ref)
 	}

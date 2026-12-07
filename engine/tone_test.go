@@ -9,6 +9,9 @@ import (
 	"github.com/ruskilli/filogen/theory"
 )
 
+// malletTones are the mallet tone types (tested in package tones).
+var malletTones = []string{"glockenspiel", "kalimba", "marimba", "vibes", "xylophone"}
+
 var wantTones = []string{"epiano", "guitar", "harpsichord", "keys", "organ", "pad", "piano", "ukulele"}
 
 func TestToneRegistry(t *testing.T) {
@@ -33,12 +36,15 @@ func TestToneRegistry(t *testing.T) {
 	ctor := func(float64) ToneGen { g, _ := NewToneGen("pad"); return g }
 	mustPanic("duplicate", func() { RegisterTone("pad", ctor) })
 	mustPanic("empty", func() { RegisterTone("", ctor) })
-	mustPanic("built-in", func() { RegisterTone("bass", ctor) })
+	// package tones keeps its own list of the engine's built-in type names
+	for _, typ := range []string{TypeKick, TypeSnare, TypeHat, TypeBass, TypeChords} {
+		mustPanic("built-in "+typ, func() { RegisterTone(typ, ctor) })
+	}
 	mustPanic("nil ctor", func() { RegisterTone("x", nil) })
 	for _, typ := range wantTones {
 		g, _ := NewToneGen(typ)
 		for _, sp := range g.Params() {
-			if slices.Contains(toneLayerParams, sp.Name) {
+			if slices.Contains([]string{"cutoff", "level", "strumdir", "voices"}, sp.Name) {
 				t.Errorf("%s uses reserved param %s", typ, sp.Name)
 			}
 			g.Set(sp.Name, sp.Default+1e9)

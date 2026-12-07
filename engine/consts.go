@@ -1,10 +1,10 @@
 package engine
 
-import "math"
+import "github.com/ruskilli/filogen/engine/dsp"
 
 const (
-	// SampleRate is the fixed output sample rate in Hz.
-	SampleRate = 44100
+	// SampleRate is the fixed output sample rate in Hz (dsp.SampleRate).
+	SampleRate = dsp.SampleRate
 	// StepsPerBar is the number of 16th-note steps in one bar.
 	StepsPerBar = 16
 	// BarsPerLoop is the length of the chord progression in bars.
@@ -21,26 +21,11 @@ const (
 )
 
 // clamp limits v to [lo, hi]. NaN maps to lo.
-func clamp(v, lo, hi float64) float64 {
-	if v != v || v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	return v
-}
+func clamp(v, lo, hi float64) float64 { return dsp.Clamp(v, lo, hi) }
 
 // midiToFreq converts a MIDI note number to Hz.
-func midiToFreq(note float64) float64 {
-	return 440 * math.Exp2((note-69)/12)
-}
+func midiToFreq(note float64) float64 { return dsp.MidiToFreq(note) }
 
 // decayCoef returns the per-sample multiplier that decays a value by 40 dB
 // over the given time in seconds.
-func decayCoef(seconds float64) float64 {
-	if seconds < 1e-4 {
-		seconds = 1e-4
-	}
-	return math.Exp(-4.6 / (seconds * SampleRate))
-}
+func decayCoef(seconds float64) float64 { return dsp.DecayCoef(seconds) }

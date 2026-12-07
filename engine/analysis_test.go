@@ -5,22 +5,24 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/ruskilli/filogen/engine/fx"
 )
 
 // testGain is a processor that multiplies the signal, to force an over.
-type testGain struct{ base }
+type testGain struct{ fx.Base }
 
 func newTestGain(gain float64) *testGain {
 	g := &testGain{}
-	g.init("testgain", Processor,
+	g.Init("testgain", Processor,
 		ParamSpec{Name: "gain", Label: "Gain", Min: 0, Max: 100, Default: gain},
-		mixSpec(1))
+		fx.MixSpec(1))
 	return g
 }
 
 func (g *testGain) Reset() {}
 func (g *testGain) Process(buf [][2]float32) {
-	k := float32(g.v(0))
+	k := float32(g.V(0))
 	for i := range buf {
 		buf[i][0] *= k
 		buf[i][1] *= k
@@ -63,7 +65,7 @@ func TestBusMeterFullScaleSine(t *testing.T) {
 func overdrivenEngine(gain float64) *Engine {
 	e := New()
 	// Installed directly: a registered test effect would show up in the UI lists.
-	tab := map[int]*Chain{0: {slots: []chainSlot{{eff: newTestGain(gain)}}}}
+	tab := map[int]*Chain{0: fx.NewChain(newTestGain(gain))}
 	e.chainTab.Store(&tab)
 	e.UpdateParams(func(p *Params) { p.Master = 1 })
 	return e
@@ -187,64 +189,5 @@ func TestAnalysisNoAllocs(t *testing.T) {
 	out := make([][2]float32, chunkFrames)
 	if a := testing.AllocsPerRun(50, func() { e.renderChunk(out) }); a != 0 {
 		t.Fatalf("renderChunk allocates %v times per block", a)
-	}
-}
-
-func TestFFTSineAtBinCentre(t *testing.T) {
-	const n = 4096
-	f := NewFFT(n)
-	for _, bin := range []int{5, 100, 743, 2000} {
-		for _, amp := range []float64{1, 0.25} {
-			in := make([]float32, n)
-			for i := range in {
-				in[i] = float32(amp * math.Sin(2*math.Pi*float64(bin)*float64(i)/n))
-			}
-			out := make([]float64, f.Bins())
-			f.Spectrum(in, out)
-			peak := 0
-			for k, v := range out {
-				if v > out[peak] {
-					peak = k
-				}
-			}
-			if peak != bin {
-				t.Fatalf("bin %d: peak at %d", bin, peak)
-			}
-			near(t, "level", out[peak], 20*math.Log10(amp), 0.5)
-			if out[bin+10] > -80 {
-				t.Fatalf("bin %d: leakage %.1f dB 10 bins away", bin, out[bin+10])
-			}
-		}
-	}
-}
-
-func TestFFTParsevalAndNoAllocs(t *testing.T) {
-	const n = 2048
-	f := NewFFT(n)
-	noise := NewNoise(7)
-	in := make([]float32, n)
-	var energy float64
-	for i := range in {
-		in[i] = float32(noise.Next() * 0.3)
-		energy += float64(in[i]) * float64(in[i])
-	}
-	out := make([]float64, f.Bins())
-	f.Spectrum(in, out)
-	// For noise, sum(a^2) over the bins ≈ 2*sum(w^2)/sum(w)^2 * sum(x^2).
-	var spec, sw, sw2 float64
-	for _, db := range out {
-		a := math.Pow(10, db/20)
-		spec += a * a
-	}
-	for _, w := range f.win {
-		sw += w
-		sw2 += w * w
-	}
-	got, want := spec, 2*sw2/(sw*sw)*energy
-	if r := got / want; r < 0.6 || r > 1.6 {
-		t.Fatalf("Parseval ratio %.2f", r)
-	}
-	if a := testing.AllocsPerRun(10, func() { f.Spectrum(in, out) }); a != 0 {
-		t.Fatalf("Spectrum allocates %v", a)
 	}
 }

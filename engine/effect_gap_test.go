@@ -378,26 +378,6 @@ func TestTelephoneMonoCollapsesChannels(t *testing.T) {
 	}
 }
 
-// The tape effect with wow, flutter, saturation, tone and hiss all off and
-// mix 1 is a pure 128-sample delay (its documented latency).
-func TestTapeWithColourOffIsPureDelayOfBaseLatency(t *testing.T) {
-	e := newTestEffect(t, "tape")
-	for name, v := range map[string]float64{"wow": 0, "flutter": 0, "saturation": 0, "tone": 1, "hiss": 0, "mix": 1} {
-		e.Set(name, v)
-	}
-	in := gapNoise(4096, 21)
-	buf := gapClone(in)
-	processBlocks(e, buf)
-	const latency = int(delayBase)
-	for i := latency; i < len(in); i++ {
-		for c := range 2 {
-			if d := math.Abs(float64(buf[i][c]) - float64(in[i-latency][c])); d > 1e-6 {
-				t.Fatalf("frame %d ch %d: got %v, want input from %d samples earlier %v", i, c, buf[i][c], latency, in[i-latency][c])
-			}
-		}
-	}
-}
-
 func TestRegisterEffectRejectsEmptyNameAndNilConstructor(t *testing.T) {
 	for name, fn := range map[string]func(){
 		"empty name": func() { RegisterEffect("", func(float64) Effect { return nil }) },
@@ -558,7 +538,7 @@ func TestUpdateEffectParamClampsAndBypassIsLive(t *testing.T) {
 	if err := e.SetEffectBypass(Master, 2, true); err != nil {
 		t.Fatal(err)
 	}
-	if !e.Chain(Master)[2].Bypass || !(*e.chainTab.Load())[0].slots[2].bypass.Load() {
+	if !e.Chain(Master)[2].Bypass || !(*e.chainTab.Load())[0].Bypassed(2) {
 		t.Fatal("bypass not applied to the live chain and the spec")
 	}
 }

@@ -2,9 +2,11 @@ package engine
 
 import (
 	"math"
+	"reflect"
 	"sync"
 	"testing"
 
+	"github.com/ruskilli/filogen/engine/instruments/bass"
 	"github.com/ruskilli/filogen/theory"
 )
 
@@ -363,8 +365,8 @@ func TestBassFollowsSlashBass(t *testing.T) {
 	e.Play()
 	e.Render(1000)
 	b := e.chans[ChanBass].voices[0].bass
-	if want := 36.0 + 7; b.tgt != want {
-		t.Fatalf("bass target %v, want G (%v)", b.tgt, want)
+	if want := 36.0 + 7; bassField(b, "tgt") != want {
+		t.Fatalf("bass target %v, want G (%v)", bassField(b, "tgt"), want)
 	}
 }
 
@@ -375,7 +377,7 @@ func TestFilterCutoffL(t *testing.T) {
 	_ = e.SetSong(s)
 	e.Play()
 	e.Render(100)
-	if c := e.chans[0].voices[0].bass.p.Cutoff; math.Abs(c-60) > 0.01 {
+	if c := reflect.ValueOf(e.chans[0].voices[0].bass).Elem().FieldByName("p").FieldByName("Cutoff").Float(); math.Abs(c-60) > 0.01 {
 		t.Fatalf("L00 cutoff %v, want 60", c)
 	}
 }
@@ -609,4 +611,10 @@ func TestInstrumentChainAPI(t *testing.T) {
 	if len(e.Chain(Drums)) != 0 || len(e.Chain(Bass)) != 1 {
 		t.Fatal("target mapping wrong")
 	}
+}
+
+// bassField reads an unexported float field of the bass synth (the synth lives
+// in package bass), e.g. its pitch target.
+func bassField(b *bass.Synth, name string) float64 {
+	return reflect.ValueOf(b).Elem().FieldByName(name).Float()
 }

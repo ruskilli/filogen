@@ -2,6 +2,8 @@ package engine
 
 import (
 	"fmt"
+
+	"github.com/ruskilli/filogen/engine/fx"
 )
 
 // ChainTarget selects which signal an effect chain processes. It is the
@@ -94,14 +96,14 @@ func (e *Engine) updateChains(specs map[int]ChainSpec, replaceAll bool) (map[int
 		if len(spec) == 0 {
 			continue
 		}
-		if cur := old[key]; cur != nil && cur.Len() == len(spec) && spec.sameStructure(e.chainSpecs[key]) {
+		if cur := old[key]; cur != nil && cur.Len() == len(spec) && spec.SameStructure(e.chainSpecs[key]) {
 			continue
 		}
 		c, n, err := BuildChain(spec, uint64(key)+1)
 		if err != nil {
 			return nil, err
 		}
-		c.initOff(e.chainOff[key])
+		c.InitOff(e.chainOff[key])
 		built[key], norm[key] = c, n
 	}
 	tab := map[int]*Chain{}
@@ -134,7 +136,7 @@ func (e *Engine) updateChains(specs map[int]ChainSpec, replaceAll bool) (map[int
 					eff.Set(ps.Name, v)
 				}
 				cur.SetBypass(i, es.Bypass)
-				n[i] = EffectSpec{Type: es.Type, Bypass: es.Bypass, Params: effectParams(eff)}
+				n[i] = EffectSpec{Type: es.Type, Bypass: es.Bypass, Params: fx.EffectParams(eff)}
 			}
 			tab[key], newSpecs[key] = cur, n
 			norm[key] = n

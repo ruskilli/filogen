@@ -351,3 +351,29 @@ func TestDrumVoiceRenderNoAllocs(t *testing.T) {
 		t.Fatalf("renderChunk allocates %v times per block", a)
 	}
 }
+
+const dvBlock = 256
+
+// renderVoice triggers v and renders secs seconds, returning the mono left channel.
+func renderVoice(v DrumVoice, vel, semis, secs float64) []float32 {
+	n := int(secs * SampleRate)
+	out := make([][2]float32, n)
+	v.Trigger(vel, semis)
+	for pos := 0; pos < n; pos += dvBlock {
+		v.Process(out[pos:min(pos+dvBlock, n)])
+	}
+	l := make([]float32, n)
+	for i := range out {
+		l[i] = out[i][0]
+	}
+	return l
+}
+
+func newTestVoice(t *testing.T, typ string) DrumVoice {
+	t.Helper()
+	v, err := NewDrumVoice(typ)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}

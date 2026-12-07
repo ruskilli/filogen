@@ -707,19 +707,6 @@ func writeChordParams(in *Instrument, c ChordParams) {
 	in.Params = normalizeInstrumentParams(in.Type, m)
 }
 
-// LofiClassicChain is the master chain that gave filogen its original
-// sound: wow/flutter, bit crush, tone low-pass, tanh saturation, vinyl
-// crackle and hiss. No chain is applied by default.
-func LofiClassicChain() ChainSpec {
-	return ChainSpec{
-		{Type: "tape", Params: map[string]float64{"wow": 0.35, "flutter": 0.12, "saturation": 0, "tone": 1, "hiss": 0, "mix": 1}},
-		{Type: "crush", Params: map[string]float64{"bits": 13.8, "downsample": 3.8, "mix": 1}},
-		{Type: "tone", Params: map[string]float64{"cutoff": 600 * math.Pow(20000.0/600, 0.55), "highpass": 20, "mix": 1}},
-		{Type: "saturation", Params: map[string]float64{"drive": 0.25, "mix": 1}},
-		{Type: "vinyl", Params: map[string]float64{"crackle": 0.3, "dust": 0, "hiss": 0.3, "rumble": 0, "mix": 1}},
-	}
-}
-
 // DefaultMasterChain returns LofiClassicChain.
 //
 // Deprecated: the default song has no effects; use LofiClassicChain.

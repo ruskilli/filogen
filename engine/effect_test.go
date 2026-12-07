@@ -305,8 +305,11 @@ func TestParamUpdateKeepsChainAndState(t *testing.T) {
 	e.Play()
 	e.Render(4096)
 	before := (*e.chainTab.Load())[0]
-	tp := before.Effect(0).(*tape)
-	phase := tp.wowPh
+	tp := before.Effect(0)
+	// wowPh is the tape's unexported wow LFO phase: it shows that the effect
+	// keeps its state across param-only updates and keeps running.
+	wowPh := func() float64 { return reflect.ValueOf(tp).Elem().FieldByName("wowPh").Float() }
+	phase := wowPh()
 	if err := e.UpdateEffectParam(Master, 0, "wow", 0.9); err != nil {
 		t.Fatal(err)
 	}
@@ -318,14 +321,14 @@ func TestParamUpdateKeepsChainAndState(t *testing.T) {
 	if (*e.chainTab.Load())[0] != before {
 		t.Fatal("param-only updates must not rebuild the chain")
 	}
-	if tp.wowPh != phase || tp.Get("wow") != 0.9 || before.Effect(1).Get("crackle") != 0.8 {
+	if wowPh() != phase || tp.Get("wow") != 0.9 || before.Effect(1).Get("crackle") != 0.8 {
 		t.Fatal("state reset or params not applied")
 	}
 	if e.UpdateEffectParam(Master, 5, "wow", 1) == nil || e.UpdateEffectParam(Master, 0, "bogus", 1) == nil {
 		t.Fatal("bad slot/name should error")
 	}
 	e.Render(512)
-	if tp.wowPh == phase {
+	if wowPh() == phase {
 		t.Fatal("effect should keep running")
 	}
 	if err := e.SetChain(Master, ChainSpec{{Type: "vinyl"}, {Type: "tape"}}); err != nil {

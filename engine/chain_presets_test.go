@@ -37,17 +37,6 @@ func TestBuiltinPresetsBuildWhenTypesRegistered(t *testing.T) {
 	}
 }
 
-func TestPresetsWithMissingTypesAreFiltered(t *testing.T) {
-	in := []ChainPreset{
-		{Name: "ok", Chain: ChainSpec{{Type: "crush"}}},
-		{Name: "bad", Chain: ChainSpec{{Type: "crush"}, {Type: "no-such-effect"}}},
-	}
-	out := filterChainPresets(in)
-	if len(out) != 1 || out[0].Name != "ok" {
-		t.Fatalf("got %+v", out)
-	}
-}
-
 func TestUserPresetRoundTrip(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "fx")
 	p := ChainPreset{Name: "My Fancy Preset!", Description: "d", Chain: ChainSpec{

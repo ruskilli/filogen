@@ -13,7 +13,7 @@ func TestChainOffCrossfadeIsBoundedAndClickFree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.initOff(false)
+	c.InitOff(false)
 	const n = 4096
 	sig := func(i int) float32 { return float32(0.5 * math.Sin(2*math.Pi*220*float64(i)/SampleRate)) }
 	run := func(from int) [][2]float32 {
