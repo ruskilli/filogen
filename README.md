@@ -6,7 +6,11 @@ A small lo-fi background-music generator in Go: boom-bap drums, a resonant
 bass synth, Pad/Keys chords and a tape/vinyl master chain, driven by a
 16-step sequencer with swing.
 
-* `engine/` pure-Go DSP (no cgo). Implements `io.Reader` (float32 LE stereo, 44.1 kHz).
+* `engine/` pure-Go core (no cgo): the `Engine` (implements `io.Reader`, float32 LE stereo, 44.1 kHz), song model, `.filo` format, playback, analysis. Its sound building blocks are subpackages:
+  * `engine/dsp` oscillators, ADSR, filter, noise, FFT, delay lines
+  * `engine/param` parameter specs and atomic parameter storage
+  * `engine/fx` the `Effect` interface, registry, chains and chain presets; `engine/fx/processors` (tape, reverb, eq, ...) and `engine/fx/textures` (vinyl, rain, wind, stream) hold the effects
+  * `engine/instruments/drums`, `engine/instruments/tones`, `engine/instruments/bass` the drum voices, tone generators and bass synth
 * `cmd/filogen-render` headless renderer to WAV, MP3 or raw PCM (no cgo, no system libraries).
 * `cmd/filogen` Fyne GUI with oto audio output.
 * `ui/` the Fyne widgets (no OpenGL/ALSA needed to test it).
