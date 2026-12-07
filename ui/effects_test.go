@@ -9,6 +9,7 @@ import (
 	"fyne.io/fyne/v2/test"
 
 	"github.com/ruskilli/filogen/engine"
+	"github.com/ruskilli/filogen/ui/widgets"
 )
 
 func wahEditor(t *testing.T) (*chainEditor, *engine.Engine) {
@@ -22,8 +23,8 @@ func wahEditor(t *testing.T) (*chainEditor, *engine.Engine) {
 	return ed, e
 }
 
-func findSelect(ed *chainEditor, options int) *plainSelect {
-	var sels []*plainSelect
+func findSelect(ed *chainEditor, options int) *widgets.Select {
+	var sels []*widgets.Select
 	collect(ed.slots, &sels)
 	for _, s := range sels {
 		if len(s.Options) == options {

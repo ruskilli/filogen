@@ -7,12 +7,12 @@ import (
 	"sync"
 
 	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/ruskilli/filogen/engine"
+	"github.com/ruskilli/filogen/ui/widgets"
 )
 
 // Per-channel strip: name | M | S | volume knob | pan knob | chain on/off + FX. The grid rows
@@ -25,64 +25,14 @@ import (
 var (
 	colMuteOn = color.RGBA{236, 150, 30, 255} // amber
 	colSoloOn = color.RGBA{200, 220, 50, 255} // yellow-green
-	colMSOff  = color.RGBA{44, 56, 50, 255}
-	colMSText = color.RGBA{150, 200, 165, 255}
-	colMSDark = color.RGBA{14, 18, 16, 255}
 )
-
-// msButton is a small lit toggle (M or S). It is not Focusable, so a click
-// leaves focus where it was and Space keeps toggling playback.
-type msButton struct {
-	widget.BaseWidget
-	text   string
-	litCol color.RGBA
-	on     bool
-	toggle func()
-	w      float32 // minimum width (0: square)
-	bg     *canvas.Rectangle
-	label  *canvas.Text
-}
-
-func newMSButton(text string, lit color.RGBA, toggle func()) *msButton {
-	b := &msButton{text: text, litCol: lit, toggle: toggle}
-	b.bg = canvas.NewRectangle(colMSOff)
-	b.bg.CornerRadius = 3
-	b.label = canvas.NewText(text, colMSText)
-	b.label.TextSize = 12
-	b.label.TextStyle = fyne.TextStyle{Bold: true}
-	b.label.Alignment = fyne.TextAlignCenter
-	b.ExtendBaseWidget(b)
-	return b
-}
-
-func (b *msButton) set(on bool) {
-	b.on = on
-	if on {
-		b.bg.FillColor, b.label.Color = b.litCol, colMSDark
-	} else {
-		b.bg.FillColor, b.label.Color = colMSOff, colMSText
-	}
-	b.bg.Refresh()
-	b.label.Refresh()
-}
-
-// Tapped implements fyne.Tappable.
-func (b *msButton) Tapped(*fyne.PointEvent) { b.toggle() }
-
-// MinSize implements fyne.Widget.
-func (b *msButton) MinSize() fyne.Size { return fyne.NewSize(max(22, b.w), 22) }
-
-// CreateRenderer implements fyne.Widget.
-func (b *msButton) CreateRenderer() fyne.WidgetRenderer {
-	return widget.NewSimpleRenderer(container.NewStack(b.bg, container.NewCenter(b.label)))
-}
 
 // strip is the control group of one channel.
 type strip struct {
 	e        *engine.Engine
 	ch       int
-	m, s     *msButton
-	vol, pan *knob
+	m, s     *widgets.MSButton
+	vol, pan *widgets.Knob
 	label    *widget.Label // dimmed while the channel is silent; may be nil
 }
 
@@ -103,8 +53,8 @@ func refreshStrips(e *engine.Engine) {
 }
 
 func (s *strip) refresh() {
-	s.m.set(s.e.ChannelMute(s.ch))
-	s.s.set(s.e.ChannelSolo(s.ch))
+	s.m.Set(s.e.ChannelMute(s.ch))
+	s.s.Set(s.e.ChannelSolo(s.ch))
 	if s.label != nil {
 		imp := widget.MediumImportance
 		if !s.e.ChannelAudible(s.ch) {
@@ -122,12 +72,12 @@ func (s *strip) refresh() {
 func gainToDB(g float64) float64  { return 20 * math.Log10(g) }
 func dbToGain(db float64) float64 { return math.Pow(10, db/20) }
 
-var volSpec = knobSpec{
+var volSpec = widgets.KnobSpec{
 	Min: gainToDB(0.01), Max: gainToDB(engine.VolumeMax), Default: 0,
 	Format: func(db float64) string { return fmt.Sprintf("%+.1f dB", db) },
 }
 
-var panSpec = knobSpec{
+var panSpec = widgets.KnobSpec{
 	Min: -1, Max: 1, Default: 0, Bipolar: true,
 	Format: func(p float64) string {
 		n := int(math.Round(math.Abs(p) * 100))
@@ -147,18 +97,18 @@ var panSpec = knobSpec{
 // made through it or through the keyboard shortcuts.
 func channelStrip(e *engine.Engine, ch int, rowName string, name fyne.CanvasObject, label *widget.Label) fyne.CanvasObject {
 	s := &strip{e: e, ch: ch, label: label}
-	s.m = newMSButton("M", colMuteOn, func() {
+	s.m = widgets.NewMSButton("M", colMuteOn, func() {
 		e.SetChannelMute(ch, !e.ChannelMute(ch))
 		refreshStrips(e)
 	})
-	s.s = newMSButton("S", colSoloOn, func() {
+	s.s = widgets.NewMSButton("S", colSoloOn, func() {
 		e.SetChannelSolo(ch, !e.ChannelSolo(ch))
 		refreshStrips(e)
 	})
-	s.vol = newKnob(volSpec, gainToDB(e.ChannelVolume(ch)), func(db float64) {
+	s.vol = widgets.NewKnob(volSpec, gainToDB(e.ChannelVolume(ch)), func(db float64) {
 		e.SetChannelVolume(ch, dbToGain(db))
 	})
-	s.pan = newKnob(panSpec, e.ChannelPan(ch), func(p float64) {
+	s.pan = widgets.NewKnob(panSpec, e.ChannelPan(ch), func(p float64) {
 		if math.Abs(p) < 0.02 {
 			p = 0
 		}
@@ -179,8 +129,8 @@ func stripPlaceholder(name fyne.CanvasObject) fyne.CanvasObject {
 	return container.NewHBox(name,
 		container.NewGridWrap(fyne.NewSize(22, 22)),
 		container.NewGridWrap(fyne.NewSize(22, 22)),
-		container.NewGridWrap(fyne.NewSize(knobSize, knobSize)),
-		container.NewGridWrap(fyne.NewSize(knobSize, knobSize)),
+		container.NewGridWrap(fyne.NewSize(widgets.KnobSize, widgets.KnobSize)),
+		container.NewGridWrap(fyne.NewSize(widgets.KnobSize, widgets.KnobSize)),
 		container.NewGridWrap(fyne.NewSize(instButtonW, 22)),
 		container.NewGridWrap(fyne.NewSize(fxCellW, 22)))
 }

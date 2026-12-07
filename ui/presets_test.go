@@ -9,6 +9,7 @@ import (
 	"fyne.io/fyne/v2/test"
 
 	"github.com/ruskilli/filogen/engine"
+	"github.com/ruskilli/filogen/ui/widgets"
 )
 
 // TestMain keeps tests away from the real user preset directory.
@@ -23,10 +24,10 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-func findPresetBar(t *testing.T, ed *chainEditor) (sel *plainSelect, save, clear *plainButton) {
+func findPresetBar(t *testing.T, ed *chainEditor) (sel *widgets.Select, save, clear *widgets.Button) {
 	t.Helper()
-	var sels []*plainSelect
-	var btns []*plainButton
+	var sels []*widgets.Select
+	var btns []*widgets.Button
 	collect(ed.obj, &sels)
 	collect(ed.obj, &btns)
 	for _, s := range sels {

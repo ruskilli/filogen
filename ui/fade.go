@@ -4,6 +4,7 @@ import (
 	"fyne.io/fyne/v2"
 
 	"github.com/ruskilli/filogen/engine"
+	"github.com/ruskilli/filogen/ui/widgets"
 )
 
 // Fade transport: a second button next to Play that fades in when stopped
@@ -72,7 +73,7 @@ func fadeLabel(e *engine.Engine) string {
 }
 
 // shiftHeld reports whether Shift is down; a variable so tests can set it.
-var shiftHeld = fineMod
+var shiftHeld = widgets.FineMod
 
 // installTransportKeys makes Space call toggle and Shift+Space call fade
 // whenever nothing is focused. Fyne reports Shift+Space as a plain Space key

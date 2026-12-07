@@ -11,6 +11,7 @@ import (
 
 	"github.com/ruskilli/filogen/engine"
 	"github.com/ruskilli/filogen/theory"
+	"github.com/ruskilli/filogen/ui/widgets"
 )
 
 // menuLeaves returns the selectable items of a menu, submenus flattened.
@@ -121,7 +122,7 @@ func TestChordStepPopupSetsAndClearsChord(t *testing.T) {
 
 	// Back to the bar's chord.
 	b.pop.sync()
-	var useBar *plainButton
+	var useBar *widgets.Button
 	findButton(b.pop.content, "Use the bar's chord", &useBar)
 	if useBar == nil {
 		t.Fatal("clear button missing")
@@ -196,7 +197,7 @@ func TestSpaceStillTogglesPlayAfterEditingStepChord(t *testing.T) {
 	test.Tap(b)
 	pickChord(b.pop.bar, 7, "7")
 	if win.Canvas().Focused() != nil {
-		if _, ok := win.Canvas().Focused().(*chordEntry); !ok {
+		if _, ok := win.Canvas().Focused().(*widgets.ChordEntry); !ok {
 			t.Fatalf("unexpected focus %T", win.Canvas().Focused())
 		}
 	}

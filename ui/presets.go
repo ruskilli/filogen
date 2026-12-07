@@ -12,6 +12,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/ruskilli/filogen/engine"
+	"github.com/ruskilli/filogen/ui/widgets"
 )
 
 const userPresetPrefix = "User: "
@@ -41,13 +42,13 @@ var (
 type presetBar struct {
 	c       *chainEditor
 	obj     fyne.CanvasObject
-	sel     *plainSelect
+	sel     *widgets.Select
 	presets map[string]engine.ChainPreset // by select option
 }
 
 func newPresetBar(c *chainEditor) *presetBar {
 	b := &presetBar{c: c}
-	b.sel = newSelect(nil, func(opt string) {
+	b.sel = widgets.NewSelect(nil, func(opt string) {
 		if opt == "" {
 			return
 		}
@@ -58,8 +59,8 @@ func newPresetBar(c *chainEditor) *presetBar {
 		}
 	})
 	b.sel.PlaceHolder = "Preset…"
-	save := newButton("Save as preset…", b.askSave)
-	clear := newButton("Clear", b.askClear)
+	save := widgets.NewButton("Save as preset…", b.askSave)
+	clear := widgets.NewButton("Clear", b.askClear)
 	b.obj = container.NewHBox(b.sel, save, clear)
 	b.reload()
 	presetBarsMu.Lock()

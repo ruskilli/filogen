@@ -1,4 +1,4 @@
-package ui
+package widgets
 
 import (
 	"fmt"
@@ -15,9 +15,9 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
-// knobSpec describes the value range of a knob. It is deliberately free of
+// KnobSpec describes the value range of a knob. It is deliberately free of
 // engine types so effect parameters can use it later.
-type knobSpec struct {
+type KnobSpec struct {
 	Min, Max, Default float64
 	// Log maps the value logarithmically over the sweep (Min must be > 0).
 	Log bool
@@ -28,7 +28,7 @@ type knobSpec struct {
 	Format func(float64) string
 }
 
-func (s knobSpec) format(v float64) string {
+func (s KnobSpec) format(v float64) string {
 	if s.Format != nil {
 		return s.Format(v)
 	}
@@ -36,7 +36,7 @@ func (s knobSpec) format(v float64) string {
 }
 
 // norm maps v onto 0..1 along the sweep.
-func (s knobSpec) norm(v float64) float64 {
+func (s KnobSpec) norm(v float64) float64 {
 	v = math.Min(math.Max(v, s.Min), s.Max)
 	if s.Log {
 		return math.Log(v/s.Min) / math.Log(s.Max/s.Min)
@@ -45,7 +45,7 @@ func (s knobSpec) norm(v float64) float64 {
 }
 
 // value is the inverse of norm.
-func (s knobSpec) value(n float64) float64 {
+func (s KnobSpec) value(n float64) float64 {
 	n = math.Min(math.Max(n, 0), 1)
 	if s.Log {
 		return s.Min * math.Pow(s.Max/s.Min, n)
@@ -53,10 +53,12 @@ func (s knobSpec) value(n float64) float64 {
 	return s.Min + n*(s.Max-s.Min)
 }
 
+// KnobSize is the default edge length of a knob in logical units.
+const KnobSize = 30
+
 // Knob geometry: a 270 degree sweep from 7:30 (t=0) through 12:00 (t=0.5) to
 // 4:30 (t=1).
 const (
-	knobSize     = 30
 	knobSweepDeg = 270.0
 	// knobDragPx is the drag length that sweeps the whole range.
 	knobDragPx = 140.0
@@ -68,15 +70,15 @@ var (
 	colKnobPtr   = color.RGBA{232, 240, 235, 255}
 )
 
-// knob is a small rotary control: vertical drag (Shift for fine), scroll
+// Knob is a small rotary control: vertical drag (Shift for fine), scroll
 // wheel, double-click to reset. It is not Focusable, so using it never steals
-// Space from the transport (see space.go).
-type knob struct {
+// Space from the transport (see the package comment).
+type Knob struct {
 	widget.BaseWidget
-	spec     knobSpec
+	spec     KnobSpec
 	val      float64
 	onChange func(float64)
-	// size is the edge length in logical units; 0 means knobSize.
+	// size is the edge length in logical units; 0 means KnobSize.
 	size float32
 
 	tip     *widget.PopUp
@@ -84,33 +86,38 @@ type knob struct {
 	hideAt  time.Time
 }
 
-func newKnob(spec knobSpec, value float64, onChange func(float64)) *knob {
-	k := &knob{spec: spec, val: value, onChange: onChange}
+// NewKnob returns a knob with the given range, initial value (clamped to the
+// range) and change callback, which may be nil.
+func NewKnob(spec KnobSpec, value float64, onChange func(float64)) *Knob {
+	k := &Knob{spec: spec, val: value, onChange: onChange}
 	k.val = math.Min(math.Max(value, spec.Min), spec.Max)
 	k.ExtendBaseWidget(k)
 	return k
 }
 
-// newKnobSized is newKnob with a custom edge length (for the compact
+// NewKnobSized is NewKnob with a custom edge length (for the compact
 // transport knobs).
-func newKnobSized(spec knobSpec, value float64, size float32, onChange func(float64)) *knob {
-	k := newKnob(spec, value, onChange)
+func NewKnobSized(spec KnobSpec, value float64, size float32, onChange func(float64)) *Knob {
+	k := NewKnob(spec, value, onChange)
 	k.size = size
 	return k
 }
 
-func (k *knob) edge() float32 {
+func (k *Knob) edge() float32 {
 	if k.size > 0 {
 		return k.size
 	}
-	return knobSize
+	return KnobSize
 }
 
+// Spec returns the range the knob was built with.
+func (k *Knob) Spec() KnobSpec { return k.spec }
+
 // Value returns the current value.
-func (k *knob) Value() float64 { return k.val }
+func (k *Knob) Value() float64 { return k.val }
 
 // SetValue sets the value (clamped) without calling onChange.
-func (k *knob) SetValue(v float64) {
+func (k *Knob) SetValue(v float64) {
 	v = math.Min(math.Max(v, k.spec.Min), k.spec.Max)
 	if v == k.val {
 		return
@@ -119,8 +126,9 @@ func (k *knob) SetValue(v float64) {
 	k.Refresh()
 }
 
-// setUser sets the value as a user gesture: clamp, notify and show the tip.
-func (k *knob) setUser(v float64) {
+// SetUser sets the value as a user gesture does: clamp, call the change
+// callback and show the tip.
+func (k *Knob) SetUser(v float64) {
 	v = math.Min(math.Max(v, k.spec.Min), k.spec.Max)
 	if v == k.val {
 		return
@@ -134,16 +142,17 @@ func (k *knob) setUser(v float64) {
 }
 
 // nudge moves the value by a fraction of the sweep.
-func (k *knob) nudge(frac float64) {
+func (k *Knob) nudge(frac float64) {
 	n := k.spec.norm(k.val) + frac
 	v := k.spec.value(n)
 	if k.spec.Bipolar && math.Abs(n-0.5) < 0.012 {
 		v = k.spec.value(0.5) // detent at the centre
 	}
-	k.setUser(v)
+	k.SetUser(v)
 }
 
-func fineMod() bool {
+// FineMod reports whether the fine-adjust modifier (Shift) is held.
+func FineMod() bool {
 	if d, ok := fyne.CurrentApp().Driver().(desktop.Driver); ok {
 		return d.CurrentKeyModifiers()&fyne.KeyModifierShift != 0
 	}
@@ -151,9 +160,9 @@ func fineMod() bool {
 }
 
 // Dragged implements fyne.Draggable: dragging up raises the value.
-func (k *knob) Dragged(ev *fyne.DragEvent) {
+func (k *Knob) Dragged(ev *fyne.DragEvent) {
 	f := -float64(ev.Dragged.DY) / knobDragPx
-	if fineMod() {
+	if FineMod() {
 		f /= 10
 	}
 	k.hideAt = time.Time{}
@@ -161,12 +170,12 @@ func (k *knob) Dragged(ev *fyne.DragEvent) {
 }
 
 // DragEnd implements fyne.Draggable.
-func (k *knob) DragEnd() { k.hideTip() }
+func (k *Knob) DragEnd() { k.hideTip() }
 
 // Scrolled implements fyne.Scrollable: wheel up raises the value.
-func (k *knob) Scrolled(ev *fyne.ScrollEvent) {
+func (k *Knob) Scrolled(ev *fyne.ScrollEvent) {
 	step := 0.02
-	if fineMod() {
+	if FineMod() {
 		step = 0.002
 	}
 	if ev.Scrolled.DY < 0 {
@@ -184,12 +193,12 @@ func (k *knob) Scrolled(ev *fyne.ScrollEvent) {
 }
 
 // Tapped implements fyne.Tappable (a plain click does nothing).
-func (k *knob) Tapped(*fyne.PointEvent) {}
+func (k *Knob) Tapped(*fyne.PointEvent) {}
 
 // DoubleTapped implements fyne.DoubleTappable: reset to the default.
-func (k *knob) DoubleTapped(*fyne.PointEvent) { k.setUser(k.spec.Default) }
+func (k *Knob) DoubleTapped(*fyne.PointEvent) { k.SetUser(k.spec.Default) }
 
-func (k *knob) showTip() {
+func (k *Knob) showTip() {
 	c := fyne.CurrentApp().Driver().CanvasForObject(k)
 	if c == nil {
 		return
@@ -208,7 +217,7 @@ func (k *knob) showTip() {
 	k.tip.ShowAtPosition(pos.Add(fyne.NewPos((k.Size().Width-k.tip.Size().Width)/2, -k.tip.Size().Height-2)))
 }
 
-func (k *knob) hideTip() {
+func (k *Knob) hideTip() {
 	if k.tip != nil {
 		k.tip.Hide()
 	}
@@ -216,7 +225,7 @@ func (k *knob) hideTip() {
 
 // arcRange returns the swept part of the value arc as sweep positions 0..1,
 // from the start (or from 12 o'clock when bipolar) to the value.
-func (k *knob) arcRange() (t0, t1 float64) {
+func (k *Knob) arcRange() (t0, t1 float64) {
 	n := k.spec.norm(k.val)
 	if k.spec.Bipolar {
 		return math.Min(0.5, n), math.Max(0.5, n)
@@ -225,12 +234,12 @@ func (k *knob) arcRange() (t0, t1 float64) {
 }
 
 // MinSize implements fyne.Widget.
-func (k *knob) MinSize() fyne.Size { return fyne.NewSize(k.edge(), k.edge()) }
+func (k *Knob) MinSize() fyne.Size { return fyne.NewSize(k.edge(), k.edge()) }
 
 // CreateRenderer implements fyne.Widget. The knob is rasterised at device
 // resolution with anti-aliasing: Fyne's line primitive drops very short
 // segments, which makes polyline arcs ragged.
-func (k *knob) CreateRenderer() fyne.WidgetRenderer {
+func (k *Knob) CreateRenderer() fyne.WidgetRenderer {
 	r := canvas.NewRaster(k.draw)
 	r.ScaleMode = canvas.ImageScalePixels
 	return widget.NewSimpleRenderer(r)
@@ -252,7 +261,7 @@ func over(dst *color.NRGBA, col color.RGBA, cov float64) {
 }
 
 // draw renders the knob into a w x h pixel image.
-func (k *knob) draw(w, h int) image.Image {
+func (k *Knob) draw(w, h int) image.Image {
 	img := image.NewNRGBA(image.Rect(0, 0, w, h))
 	px := float64(w) / float64(k.edge()) // pixels per logical unit
 	cx, cy := float64(w)/2, float64(h)/2

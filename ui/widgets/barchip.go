@@ -1,4 +1,4 @@
-package ui
+package widgets
 
 import (
 	"image/color"
@@ -9,19 +9,20 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
-// colAccent is the orange accent of the grid: the selected bar chip and the
+// ColAccent is the orange accent of the grid: the selected bar chip and the
 // highlight of the matching bar in the Progression.
-var colAccent = color.NRGBA{R: 255, G: 170, B: 80, A: 255}
+var ColAccent = color.NRGBA{R: 255, G: 170, B: 80, A: 255}
 
-// colAccentSoft is the subtle version, for the Progression highlight.
-var colAccentSoft = color.NRGBA{R: 255, G: 170, B: 80, A: 26}
+// ColAccentSoft is the subtle version of ColAccent, for the Progression
+// highlight.
+var ColAccentSoft = color.NRGBA{R: 255, G: 170, B: 80, A: 26}
 
 // barChipW is the width of one bar chip in the grid header.
 const barChipW = 28
 
-// barChip is a small toggle chip in the grid header that selects the bar the
+// BarChip is a small toggle chip in the grid header that selects the bar the
 // Chord row shows. Tap selects, secondary tap clears that bar's own chords.
-type barChip struct {
+type BarChip struct {
 	widget.BaseWidget
 	bg        *canvas.Rectangle
 	label     *canvas.Text
@@ -30,21 +31,27 @@ type barChip struct {
 	secondary func()
 }
 
-func newBarChip(text string, tapped, secondary func()) *barChip {
-	c := &barChip{bg: canvas.NewRectangle(color.Transparent), tapped: tapped, secondary: secondary}
+// NewBarChip returns a chip labelled text. tapped runs on a primary tap and
+// secondary on a secondary tap; either may be nil.
+func NewBarChip(text string, tapped, secondary func()) *BarChip {
+	c := &BarChip{bg: canvas.NewRectangle(color.Transparent), tapped: tapped, secondary: secondary}
 	c.label = canvas.NewText(text, theme.Color(theme.ColorNameForeground))
 	c.label.Alignment = fyne.TextAlignCenter
 	c.label.TextStyle = fyne.TextStyle{Bold: true}
 	c.bg.CornerRadius = theme.InputRadiusSize()
 	c.ExtendBaseWidget(c)
-	c.setSelected(false)
+	c.SetSelected(false)
 	return c
 }
 
-func (c *barChip) setSelected(on bool) {
+// Selected reports whether the chip is shown as selected.
+func (c *BarChip) Selected() bool { return c.selected }
+
+// SetSelected lights or dims the chip.
+func (c *BarChip) SetSelected(on bool) {
 	c.selected = on
 	if on {
-		c.bg.FillColor = colAccent
+		c.bg.FillColor = ColAccent
 		c.label.Color = color.NRGBA{A: 255}
 	} else {
 		c.bg.FillColor = color.NRGBA{R: 255, G: 255, B: 255, A: 18}
@@ -55,30 +62,30 @@ func (c *barChip) setSelected(on bool) {
 }
 
 // Tapped implements fyne.Tappable.
-func (c *barChip) Tapped(*fyne.PointEvent) {
+func (c *BarChip) Tapped(*fyne.PointEvent) {
 	if c.tapped != nil {
 		c.tapped()
 	}
 }
 
 // TappedSecondary implements fyne.SecondaryTappable.
-func (c *barChip) TappedSecondary(*fyne.PointEvent) {
+func (c *BarChip) TappedSecondary(*fyne.PointEvent) {
 	if c.secondary != nil {
 		c.secondary()
 	}
 }
 
 // MinSize is fixed so four chips fit the header's strip area.
-func (c *barChip) MinSize() fyne.Size {
+func (c *BarChip) MinSize() fyne.Size {
 	return fyne.NewSize(barChipW, c.label.MinSize().Height)
 }
 
 // CreateRenderer implements fyne.Widget.
-func (c *barChip) CreateRenderer() fyne.WidgetRenderer {
+func (c *BarChip) CreateRenderer() fyne.WidgetRenderer {
 	return &barChipRenderer{c: c}
 }
 
-type barChipRenderer struct{ c *barChip }
+type barChipRenderer struct{ c *BarChip }
 
 func (r *barChipRenderer) Layout(s fyne.Size) {
 	// A 1px inset keeps neighbouring chips apart.

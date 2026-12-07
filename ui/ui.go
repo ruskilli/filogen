@@ -11,6 +11,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/ruskilli/filogen/engine"
+	"github.com/ruskilli/filogen/ui/widgets"
 )
 
 // Play button labels; Space toggles playback from anywhere (see space.go).
@@ -81,7 +82,7 @@ func buildBody(win fyne.Window, e *engine.Engine, trLabel *widget.Label) (conten
 	params := e.Params()
 	vis = newVisuals(e)
 
-	tempo := newControl("Tempo", linearMap(engine.TempoMin, engine.TempoMax), params.Tempo, "%.0f BPM", func(v float64) {
+	tempo := widgets.NewControl("Tempo", widgets.LinearMap(engine.TempoMin, engine.TempoMax), params.Tempo, "%.0f BPM", func(v float64) {
 		e.UpdateParams(func(p *engine.Params) { p.Tempo = v })
 	})
 	bar := newTransportBar(e, params, tempo, trLabel)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/ruskilli/filogen/engine"
 	"github.com/ruskilli/filogen/theory"
+	"github.com/ruskilli/filogen/ui/widgets"
 )
 
 // bassInterval is one choice of the bass step picker: its label, the
@@ -134,7 +135,7 @@ const bassHelpText = "Numbers are steps above the chord root: R root, 3 major th
 // label. Tap opens a menu of all intervals, secondary tap clears the step
 // and the scroll wheel steps through the values.
 type bassPicker struct {
-	plainButton
+	widgets.Button
 	cur   engine.BassStep
 	chord func() theory.Chord // the chord sounding at this step, for menu hints
 	apply func(engine.BassStep)
@@ -245,10 +246,10 @@ func (b *bassPicker) Scrolled(ev *fyne.ScrollEvent) {
 }
 
 // MinSize keeps the cell narrow so 16 columns fit.
-func (b *bassPicker) MinSize() fyne.Size { return fyne.NewSize(30, b.plainButton.MinSize().Height) }
+func (b *bassPicker) MinSize() fyne.Size { return fyne.NewSize(30, b.Button.MinSize().Height) }
 
-// FocusGained implements fyne.Focusable; see releaseFocus.
-func (b *bassPicker) FocusGained() { releaseFocus(b) }
+// FocusGained implements fyne.Focusable; see widgets.ReleaseFocus.
+func (b *bassPicker) FocusGained() { widgets.ReleaseFocus(b) }
 
 // stepGrid is the 16-step editor. Each column has a background that shows
 // the beat grouping and, for the current step, the playhead.
@@ -261,7 +262,7 @@ type stepGrid struct {
 	// The Chord row shows and edits one bar of the loop at a time.
 	bar      int  // the shown bar, 0..BarsPerLoop-1
 	pinned   bool // the user picked the bar: do not follow the playing bar
-	barBtns  [engine.BarsPerLoop]*barChip
+	barBtns  [engine.BarsPerLoop]*widgets.BarChip
 	chordBtn [engine.StepsPerBar]*chordStepButton
 	header   fyne.CanvasObject // the step-number row, with the bar chips
 	// onBar is told whenever the shown bar changes (the Progression
@@ -277,7 +278,7 @@ func (g *stepGrid) selectBar(bar int) {
 	g.bar = max(0, min(engine.BarsPerLoop-1, bar))
 	for i, b := range g.barBtns {
 		if b != nil {
-			b.setSelected(i == g.bar)
+			b.SetSelected(i == g.bar)
 		}
 	}
 	g.refreshChords()
@@ -349,7 +350,7 @@ func newStepGrid(e *engine.Engine, togglePlay func()) *stepGrid {
 	var chips []fyne.CanvasObject
 	for i := range g.barBtns {
 		i := i
-		c := newBarChip(strconv.Itoa(i+1),
+		c := widgets.NewBarChip(strconv.Itoa(i+1),
 			func() {
 				g.pinned = true
 				g.selectBar(i)
@@ -370,7 +371,7 @@ func newStepGrid(e *engine.Engine, togglePlay func()) *stepGrid {
 		var objs []fyne.CanvasObject
 		for i := 0; i < engine.StepsPerBar; i++ {
 			i := i
-			c := newCheck("", func(on bool) {
+			c := widgets.NewCheck("", func(on bool) {
 				e.UpdatePattern(func(p *engine.Pattern) { *get(p, i) = on })
 			})
 			c.Checked = *get(&pat, i)
@@ -395,7 +396,7 @@ func newStepGrid(e *engine.Engine, togglePlay func()) *stepGrid {
 		g.chordBtn[i] = cb
 		chordObjs = append(chordObjs, cell(i, cb))
 	}
-	help := newButton("?", nil)
+	help := widgets.NewButton("?", nil)
 	help.Importance = widget.LowImportance
 	help.OnTapped = func() {
 		if c := fyne.CurrentApp().Driver().CanvasForObject(help); c != nil {
@@ -408,7 +409,7 @@ func newStepGrid(e *engine.Engine, togglePlay func()) *stepGrid {
 	}
 	bassLabel := widget.NewLabelWithStyle("Bass", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	bassName := container.NewHBox(bassLabel, help)
-	chordHelp := newButton("?", nil)
+	chordHelp := widgets.NewButton("?", nil)
 	chordHelp.Importance = widget.LowImportance
 	chordHelp.OnTapped = func() {
 		if c := fyne.CurrentApp().Driver().CanvasForObject(chordHelp); c != nil {

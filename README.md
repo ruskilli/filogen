@@ -13,7 +13,8 @@ bass synth, Pad/Keys chords and a tape/vinyl master chain, driven by a
   * `engine/instruments/drums`, `engine/instruments/tones`, `engine/instruments/bass` the drum voices, tone generators and bass synth
 * `cmd/filogen-render` headless renderer to WAV, MP3 or raw PCM (no cgo, no system libraries).
 * `cmd/filogen` Fyne GUI with oto audio output.
-* `ui/` the Fyne widgets (no OpenGL/ALSA needed to test it).
+* `ui/` the Fyne screens: step grid, transport, visuals, FX and instrument windows, menus and song files (no OpenGL/ALSA needed to test it).
+  * `ui/widgets` the reusable, engine-free building blocks: the rotary `Knob`, the lit `MSButton`, the `BarChip`, slider `Control` rows and the focus-releasing `Button`/`Check`/`Slider`/`Select`/`ChordEntry` wrappers that keep Space toggling play (see its `doc.go`).
 
 ## Build requirements (GUI only)
 

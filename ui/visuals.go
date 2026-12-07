@@ -22,7 +22,7 @@ import (
 // reused buffer, which keeps the cost to one texture upload per widget.
 //
 // Nothing here takes keyboard focus (the only tappable, clipBanner, is not
-// Focusable, and the scope toggle is a plainCheck), so Space keeps toggling
+// Focusable, and the scope toggle is a widgets.Check), so Space keeps toggling
 // playback (see space.go).
 
 const (

@@ -7,9 +7,10 @@ import (
 	"fyne.io/fyne/v2/test"
 
 	"github.com/ruskilli/filogen/engine"
+	"github.com/ruskilli/filogen/ui/widgets"
 )
 
-func newSpaceFixture(t *testing.T) (fyne.Window, *engine.Engine, *plainButton) {
+func newSpaceFixture(t *testing.T) (fyne.Window, *engine.Engine, *widgets.Button) {
 	t.Helper()
 	a := test.NewApp()
 	t.Cleanup(a.Quit)
@@ -20,7 +21,7 @@ func newSpaceFixture(t *testing.T) (fyne.Window, *engine.Engine, *plainButton) {
 	t.Cleanup(e.Stop)
 	win.SetContent(content)
 	win.Resize(win.Content().MinSize())
-	var play *plainButton
+	var play *widgets.Button
 	findButton(content, playLabel, &play)
 	if play == nil {
 		t.Fatal("Play button not found")
@@ -54,7 +55,7 @@ func TestSpaceTogglesPlayUnfocused(t *testing.T) {
 
 func TestSpaceTogglesPlayFromChordEntry(t *testing.T) {
 	win, e, play := newSpaceFixture(t)
-	var entries []*chordEntry
+	var entries []*widgets.ChordEntry
 	collect(win.Content(), &entries)
 	entry := entries[0]
 	entry.Show() // the entry is hidden until the bar's edit button is used
@@ -74,9 +75,9 @@ func TestSpaceTogglesPlayFromChordEntry(t *testing.T) {
 
 func TestSpaceAfterTappingCheckDoesNotRetoggleIt(t *testing.T) {
 	win, e, _ := newSpaceFixture(t)
-	var checks []*plainCheck
+	var checks []*widgets.Check
 	collect(win.Content(), &checks)
-	var step *plainCheck
+	var step *widgets.Check
 	for _, c := range checks {
 		if c.Text == "" {
 			step = c

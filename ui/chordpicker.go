@@ -5,6 +5,8 @@ import (
 	"fyne.io/fyne/v2/container"
 
 	"github.com/ruskilli/filogen/theory"
+
+	"github.com/ruskilli/filogen/ui/widgets"
 )
 
 // groupTags are the short names put in front of the first quality of each
@@ -19,9 +21,9 @@ const noBassLabel = "–"
 // text (which the panel's OnChanged applies to the engine) and every text
 // change refreshes the dropdowns.
 type chordBar struct {
-	entry               *chordEntry
-	root, quality, bass *plainSelect
-	edit                *plainButton
+	entry               *widgets.ChordEntry
+	root, quality, bass *widgets.Select
+	edit                *widgets.Button
 	obj                 fyne.CanvasObject
 	rootSp, suffix, bsp string
 	syncing             bool
@@ -32,16 +34,16 @@ type chordBar struct {
 
 // newChordBar wraps entry. Call it after the entry's OnChanged is set; it
 // chains onto it and preselects from the entry's current text.
-func newChordBar(entry *chordEntry) *chordBar {
+func newChordBar(entry *widgets.ChordEntry) *chordBar {
 	b := &chordBar{entry: entry, roots: theory.Roots(), groups: theory.QualityGroups()}
 
-	b.root = newSelect(nil, func(string) { b.fromDropdowns() })
-	b.bass = newSelect(nil, func(string) { b.fromDropdowns() })
-	b.quality = newSelect(nil, func(string) { b.fromDropdowns() })
-	for _, s := range []*plainSelect{b.root, b.bass, b.quality} {
+	b.root = widgets.NewSelect(nil, func(string) { b.fromDropdowns() })
+	b.bass = widgets.NewSelect(nil, func(string) { b.fromDropdowns() })
+	b.quality = widgets.NewSelect(nil, func(string) { b.fromDropdowns() })
+	for _, s := range []*widgets.Select{b.root, b.bass, b.quality} {
 		s.PlaceHolder = "?"
 	}
-	b.edit = newButton("✎", func() {
+	b.edit = widgets.NewButton("✎", func() {
 		if entry.Hidden {
 			entry.Show()
 		} else {

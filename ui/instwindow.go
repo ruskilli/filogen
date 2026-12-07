@@ -6,6 +6,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/ruskilli/filogen/engine"
+	"github.com/ruskilli/filogen/ui/widgets"
 )
 
 // The instrument window ("Bass — instrument") replaces the always-visible
@@ -63,7 +64,7 @@ type instEditor struct {
 	e      *engine.Engine
 	id     int
 	obj    fyne.CanvasObject
-	picker *plainSelect
+	picker *widgets.Select
 	params *fyne.Container
 	// onChange runs after a type swap (the window refreshes its controls).
 	onChange func()
@@ -74,7 +75,7 @@ func newInstEditor(e *engine.Engine, id int) *instEditor {
 	c := &instEditor{e: e, id: id, params: container.NewVBox()}
 	var opts []string
 	opts, c.byOpt = instTypeOptions()
-	c.picker = newSelect(opts, nil)
+	c.picker = widgets.NewSelect(opts, nil)
 	c.picker.PlaceHolder = "Type"
 	c.picker.Selected = c.optionOf(e.InstrumentType(id))
 	c.picker.OnChanged = func(o string) {

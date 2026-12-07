@@ -10,6 +10,7 @@ import (
 	"fyne.io/fyne/v2/test"
 
 	"github.com/ruskilli/filogen/engine"
+	"github.com/ruskilli/filogen/ui/widgets"
 )
 
 func (f *fxFixture) openInst(t *testing.T, row string) *fxWindow {
@@ -54,7 +55,7 @@ func TestInstrumentKnobChangesParam(t *testing.T) {
 	f := newFXFixture(t)
 	w := f.openInst(t, "Bass")
 	bass := w.inst.id
-	var knobs []*knob
+	var knobs []*widgets.Knob
 	collect(w.inst.params, &knobs)
 	if len(knobs) < 5 {
 		t.Fatalf("got %d knobs for bass", len(knobs))
@@ -62,10 +63,10 @@ func TestInstrumentKnobChangesParam(t *testing.T) {
 	infos := engine.InstrumentParamInfo("bass")
 	// knobs follow the non-choice params in order: cutoff first
 	k := knobs[0]
-	if k.spec.Min != infos[1].Min || !k.spec.Log {
-		t.Fatalf("cutoff knob spec %+v", k.spec)
+	if k.Spec().Min != infos[1].Min || !k.Spec().Log {
+		t.Fatalf("cutoff knob spec %+v", k.Spec())
 	}
-	k.setUser(1000)
+	k.SetUser(1000)
 	if got := f.e.InstrumentParams(bass)["cutoff"]; got != 1000 {
 		t.Fatalf("cutoff = %v", got)
 	}
@@ -74,7 +75,7 @@ func TestInstrumentKnobChangesParam(t *testing.T) {
 func TestInstrumentChoiceIsSelect(t *testing.T) {
 	f := newFXFixture(t)
 	w := f.openInst(t, "Bass")
-	var sels []*plainSelect
+	var sels []*widgets.Select
 	collect(w.inst.params, &sels)
 	if len(sels) != 2 || len(sels[0].Options) != 4 || sels[0].Selected != "Saw" {
 		t.Fatalf("waveform select: %+v", sels)
@@ -99,7 +100,7 @@ func TestInstrumentTypeSwapRebuildsParams(t *testing.T) {
 	if err := f.e.SetInstrumentChain(id, engine.ChainSpec{{Type: "chorus"}}); err != nil {
 		t.Fatal(err)
 	}
-	var before []*knob
+	var before []*widgets.Knob
 	collect(w.inst.params, &before)
 	w.inst.picker.SetSelected("Keys / epiano")
 	if got := f.e.InstrumentType(id); got != "epiano" {
@@ -117,7 +118,7 @@ func TestInstrumentTypeSwapRebuildsParams(t *testing.T) {
 			want++
 		}
 	}
-	var after []*knob
+	var after []*widgets.Knob
 	collect(w.inst.params, &after)
 	if len(after) != want || w.inst.picker.Selected != "Keys / epiano" {
 		t.Fatalf("knobs %d (want %d), picker %q", len(after), want, w.inst.picker.Selected)

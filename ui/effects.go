@@ -10,6 +10,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/ruskilli/filogen/engine"
+	"github.com/ruskilli/filogen/ui/widgets"
 )
 
 // chainEditor edits one effect chain: a list of slots with bypass, reorder
@@ -44,7 +45,7 @@ func newInstrumentChainEditor(e *engine.Engine, id int) *chainEditor {
 
 func buildChainEditor(c *chainEditor) *chainEditor {
 	c.slots = container.NewVBox()
-	add := newSelect(engine.EffectTypes(), nil)
+	add := widgets.NewSelect(engine.EffectTypes(), nil)
 	add.PlaceHolder = "Add effect…"
 	add.OnChanged = func(typ string) {
 		if typ == "" {
@@ -154,11 +155,11 @@ func (c *chainEditor) slot(i int, es engine.EffectSpec) fyne.CanvasObject {
 	}
 	title := widget.NewLabelWithStyle(fmt.Sprintf("%s (%s)", es.Type, eff.Kind()), fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	title.Truncation = fyne.TextTruncateEllipsis
-	bypass := newCheck("Bypass", nil)
+	bypass := widgets.NewCheck("Bypass", nil)
 	bypass.Checked = es.Bypass
 	bypass.OnChanged = func(on bool) { c.setBypass(i, on) }
-	iconBtn := func(icon fyne.Resource, f func()) *plainButton {
-		b := newButton("", f)
+	iconBtn := func(icon fyne.Resource, f func()) *widgets.Button {
+		b := widgets.NewButton("", f)
 		b.Icon = icon
 		b.Importance = widget.LowImportance
 		return b
@@ -219,9 +220,9 @@ const knobColumns = 4
 
 // paramKnobSpec is the knob range of an effect parameter, with the value
 // text from paramFormat.
-func paramKnobSpec(ps engine.ParamSpec) knobSpec {
+func paramKnobSpec(ps engine.ParamSpec) widgets.KnobSpec {
 	f := paramFormat(ps)
-	return knobSpec{
+	return widgets.KnobSpec{
 		Min: ps.Min, Max: ps.Max, Default: ps.Default, Log: ps.Log && ps.Min > 0,
 		Bipolar: ps.Min < 0 && ps.Max > 0,
 		Format:  func(v float64) string { return fmt.Sprintf(f, v) },
@@ -230,7 +231,7 @@ func paramKnobSpec(ps engine.ParamSpec) knobSpec {
 
 // newParamKnob is a knob with its label under it.
 func newParamKnob(ps engine.ParamSpec, v float64, onChange func(float64)) fyne.CanvasObject {
-	k := newKnob(paramKnobSpec(ps), v, onChange)
+	k := widgets.NewKnob(paramKnobSpec(ps), v, onChange)
 	l := widget.NewLabelWithStyle(ps.Label, fyne.TextAlignCenter, fyne.TextStyle{})
 	l.Truncation = fyne.TextTruncateEllipsis
 	return container.NewVBox(container.NewCenter(k), l)
@@ -249,7 +250,7 @@ func choiceIndex(ps engine.ParamSpec, params map[string]float64) int {
 
 // newChoiceRow is a labelled select, label column then the select.
 func newChoiceRow(ps engine.ParamSpec, idx int, onChange func(int)) fyne.CanvasObject {
-	sel := newSelect(ps.Choices, nil)
+	sel := widgets.NewSelect(ps.Choices, nil)
 	sel.SetSelectedIndex(idx)
 	sel.OnChanged = func(string) { onChange(sel.SelectedIndex()) }
 	lbl := container.NewGridWrap(fyne.NewSize(80, 36), widget.NewLabel(ps.Label))

@@ -10,6 +10,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/ruskilli/filogen/engine"
+	"github.com/ruskilli/filogen/ui/widgets"
 )
 
 // masterRow is the row below the step grid: name | (no M/S) | master volume
@@ -19,13 +20,13 @@ import (
 // same cell widths as a channel strip so the columns line up.
 type masterRow struct {
 	obj   fyne.CanvasObject
-	vol   *knob
+	vol   *widgets.Knob
 	meter *levelMeter
 	fx    *fxCtl
 	gr    *canvas.Text // limiter gain reduction readout
 }
 
-var masterVolSpec = knobSpec{
+var masterVolSpec = widgets.KnobSpec{
 	Min: 0, Max: 1, Default: engine.DefaultParams().Master,
 	Format: func(v float64) string { return fmt.Sprintf("%.0f%%", v*100) },
 }
@@ -33,14 +34,14 @@ var masterVolSpec = knobSpec{
 func newMasterRow(e *engine.Engine) (r *masterRow, stop func()) {
 	r = &masterRow{}
 	label := widget.NewLabelWithStyle("Master", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	r.vol = newKnob(masterVolSpec, e.Params().Master, func(v float64) {
+	r.vol = widgets.NewKnob(masterVolSpec, e.Params().Master, func(v float64) {
 		e.UpdateParams(func(p *engine.Params) { p.Master = v })
 	})
 	r.fx = fxControl(e, fxTarget{master: true, name: "Master"})
 	gap := func(w float32) fyne.CanvasObject { return container.NewGridWrap(fyne.NewSize(w, 22)) }
 	left := container.NewHBox(
 		container.NewGridWrap(fyne.NewSize(nameColWidth, 32), label),
-		gap(22), gap(22), r.vol, gap(knobSize), gap(instButtonW), r.fx.obj)
+		gap(22), gap(22), r.vol, gap(widgets.KnobSize), gap(instButtonW), r.fx.obj)
 	r.meter = newLevelMeter(true)
 	r.meter.obj.SetMinSize(fyne.NewSize(120, 22))
 	r.gr = monoText(grText(0), 13, colTextDim)
